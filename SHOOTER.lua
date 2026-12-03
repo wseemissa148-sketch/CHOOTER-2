@@ -1,8 +1,9 @@
--- Waseem AEGIS Universal ESP & Smooth Aimbot (No Magic Bullet - All Games Ready)
+-- Waseem AEGIS Universal Smart ESP & Adaptive Aimbot (Auto Game/Map Profile + All Games)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -30,20 +31,94 @@ end
 local UiParent = getUiParent()
 
 -- ==========================================
--- 1. الإعدادات والحالة
+-- 1. قراءة اللعبة والماب وتحديد سلوك Aimbot
+-- ==========================================
+local function detectGameAndMapProfile()
+	local gameTitle = "Roblox Game"
+	pcall(function()
+		local info = MarketplaceService:GetProductInfoAsync(game.PlaceId)
+		if info and info.Name then
+			gameTitle = tostring(info.Name)
+		end
+	end)
+
+	local foundFolders = {}
+	local candidateFolderNames = {
+		"Bots", "Enemies", "AI", "Dummies", "NPCs", "Monsters",
+		"Targets", "Characters", "Mob", "Units", "Zombies", "Bandits"
+	}
+
+	for _, name in ipairs(candidateFolderNames) do
+		local obj = workspace:FindFirstChild(name)
+		if obj then
+			table.insert(foundFolders, name)
+		end
+	end
+
+	local hasTeams = false
+	pcall(function()
+		local teamsService = game:GetService("Teams")
+		if #teamsService:GetTeams() > 0 then
+			hasTeams = true
+		end
+	end)
+
+	local humanoidModelsCount = 0
+	for _, child in ipairs(workspace:GetChildren()) do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			humanoidModelsCount += 1
+		end
+	end
+
+	local mapType = "General / PvP"
+	local suggestedSmoothness = 0.16
+	local suggestedAimMode = "CAMERA" -- "CAMERA" | "MOUSE_DELTA"
+
+	if #foundFolders > 0 or humanoidModelsCount >= 4 then
+		mapType = "Arena / Bots & Entities"
+		suggestedSmoothness = 0.18
+	elseif hasTeams then
+		mapType = "Team Shooter / Objective"
+		suggestedSmoothness = 0.14
+	end
+
+	-- ضبط خاص في حال كان نوع الكاميرا Scriptable أو شوترات تعتمد على مؤشر/حركة الماوس
+	local cam = workspace.CurrentCamera
+	if cam and cam.CameraType == Enum.CameraType.Scriptable then
+		suggestedAimMode = "MOUSE_DELTA"
+		suggestedSmoothness = 0.22
+	end
+
+	return {
+		Title = gameTitle,
+		MapType = mapType,
+		Folders = #foundFolders > 0 and foundFolders or candidateFolderNames,
+		HasTeams = hasTeams,
+		Smoothness = suggestedSmoothness,
+		AimMode = suggestedAimMode,
+	}
+end
+
+local Profile = detectGameAndMapProfile()
+
+-- ==========================================
+-- 2. الإعدادات والحالة
 -- ==========================================
 local CONFIG = {
-	EntityFolders = { "Bots", "Enemies", "AI", "Dummies", "NPCs", "Monsters", "Targets", "Characters", "Mob", "Units" },
+	EntityFolders = Profile.Folders,
 	ScanInterval = 0.25,
-	AimSmoothness = 0.14, -- نعومة عالية جداً لحركة سلسة وطبيعية
+	AimSmoothness = Profile.Smoothness,
+	AimMode = Profile.AimMode, -- "CAMERA" أو "MOUSE_DELTA"
 }
 
 local ESP_MODES = { "TACTICAL", "CLEAN", "HEAD_ONLY" }
+local AIM_MODES = { "CAMERA", "MOUSE_DELTA" }
+local aimModeIndex = (Profile.AimMode == "MOUSE_DELTA") and 2 or 1
 
 local State = {
 	MenuVisible = true,
 	ShowESP = true,
-	EspModeIndex = 1, -- 1: TACTICAL | 2: CLEAN | 3: HEAD_ONLY
+	EspModeIndex = 1,
 	ShowFOV = true,
 	EnemiesOnly = true,
 	AimbotEnabled = true,
@@ -52,7 +127,7 @@ local State = {
 }
 
 -- ==========================================
--- 2. أدوات الكيانات وفحص الرؤية (Visibility Check)
+-- 3. أدوات الكيانات وفحص الرؤية (Visibility Check)
 -- ==========================================
 local function getRootPart(model)
 	if not model then return nil end
@@ -118,7 +193,6 @@ local function isValidEntityModel(model)
 	return root ~= nil
 end
 
--- فحص هل الهدف ظاهر فعلاً وليس خلف جدار أو كفر
 local function isPartVisible(targetPart, targetModel)
 	local cam = workspace.CurrentCamera
 	if not cam or not targetPart then
@@ -148,43 +222,38 @@ local function isPartVisible(targetPart, targetModel)
 	if not ok then
 		return true
 	end
-
 	if not result then
 		return true
 	end
-
 	if result.Instance and result.Instance:IsDescendantOf(targetModel) then
 		return true
 	end
-
 	return false
 end
 
 -- ==========================================
--- 3. واجهة المستخدم + إخفاء/إظهار + FOV Slider
+-- 4. واجهة المستخدم + معلومات اللعبة والماب + سلايدرات
 -- ==========================================
 pcall(function()
-	local oldGui = UiParent:FindFirstChild("WaseemAegisUniversalEspGui")
+	local oldGui = UiParent:FindFirstChild("WaseemAegisSmartGui")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "WaseemAegisUniversalEspGui"
+ScreenGui.Name = "WaseemAegisSmartGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = UiParent
 
--- طبقة الكشف (ESP)
 local EspLayer = Instance.new("Frame")
 EspLayer.Name = "EspLayer"
 EspLayer.Size = UDim2.fromScale(1, 1)
 EspLayer.BackgroundTransparency = 1
 EspLayer.Parent = ScreenGui
 
--- دائرة FOV الدائرية
 local FovCircle = Instance.new("Frame")
 FovCircle.Name = "FovCircle"
 FovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -200,7 +269,6 @@ FovStroke.Thickness = 1.5
 FovStroke.Color = Color3.fromRGB(0, 255, 185)
 FovStroke.Transparency = 0.25
 
--- زر إعادة إظهار المنيو عند الإخفاء
 local ReopenBtn = Instance.new("TextButton")
 ReopenBtn.Name = "ReopenBtn"
 ReopenBtn.Size = UDim2.fromOffset(102, 34)
@@ -219,11 +287,10 @@ local rStroke = Instance.new("UIStroke", ReopenBtn)
 rStroke.Color = Color3.fromRGB(0, 229, 168)
 rStroke.Thickness = 1.2
 
--- نافذة المنيو الرئيسية
 local MenuFrame = Instance.new("Frame")
 MenuFrame.Name = "MenuFrame"
-MenuFrame.Size = UDim2.fromOffset(335, 425)
-MenuFrame.Position = UDim2.fromOffset(36, 95)
+MenuFrame.Size = UDim2.fromOffset(345, 515)
+MenuFrame.Position = UDim2.fromOffset(36, 85)
 MenuFrame.BackgroundColor3 = Color3.fromRGB(14, 18, 27)
 MenuFrame.BorderSizePixel = 0
 MenuFrame.Active = true
@@ -243,20 +310,19 @@ pad.PaddingLeft = UDim.new(0, 10)
 pad.PaddingRight = UDim.new(0, 10)
 
 local list = Instance.new("UIListLayout", MenuFrame)
-list.Padding = UDim.new(0, 7)
+list.Padding = UDim.new(0, 6)
 list.SortOrder = Enum.SortOrder.LayoutOrder
 
 local HeaderBar = Instance.new("Frame")
-HeaderBar.Size = UDim2.new(1, 0, 0, 28)
+HeaderBar.Size = UDim2.new(1, 0, 0, 26)
 HeaderBar.BackgroundTransparency = 1
 HeaderBar.LayoutOrder = 1
 HeaderBar.Parent = MenuFrame
 
 local TitleLbl = Instance.new("TextLabel")
-TitleLbl.Size = UDim2.new(1, -42, 1, 0)
-TitleLbl.Position = UDim2.new(0, 0, 0, 0)
+TitleLbl.Size = UDim2.new(1, -40, 1, 0)
 TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "AEGIS UNIVERSAL ESP & AIM"
+TitleLbl.Text = "AEGIS SMART DETECTOR"
 TitleLbl.TextColor3 = Color3.fromRGB(0, 235, 175)
 TitleLbl.Font = Enum.Font.GothamBold
 TitleLbl.TextSize = 13.5
@@ -264,8 +330,8 @@ TitleLbl.TextXAlignment = Enum.TextXAlignment.Right
 TitleLbl.Parent = HeaderBar
 
 local HideBtn = Instance.new("TextButton")
-HideBtn.Size = UDim2.fromOffset(34, 26)
-HideBtn.Position = UDim2.new(1, -34, 0, 1)
+HideBtn.Size = UDim2.fromOffset(32, 24)
+HideBtn.Position = UDim2.new(1, -32, 0, 1)
 HideBtn.BackgroundColor3 = Color3.fromRGB(36, 44, 64)
 HideBtn.TextColor3 = Color3.fromRGB(245, 250, 255)
 HideBtn.Text = "—"
@@ -290,12 +356,12 @@ end)
 
 local function addLabel(txt, order, col)
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, 0, 0, 20)
+	l.Size = UDim2.new(1, 0, 0, 19)
 	l.BackgroundTransparency = 1
 	l.Text = txt
 	l.TextColor3 = col or Color3.fromRGB(235, 242, 250)
 	l.Font = Enum.Font.GothamBold
-	l.TextSize = 12.5
+	l.TextSize = 11.8
 	l.TextXAlignment = Enum.TextXAlignment.Right
 	l.LayoutOrder = order
 	l.Parent = MenuFrame
@@ -304,9 +370,9 @@ end
 
 local function addToggle(name, initial, order, cb)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 31)
+	b.Size = UDim2.new(1, 0, 0, 30)
 	b.Font = Enum.Font.GothamSemibold
-	b.TextSize = 13
+	b.TextSize = 12.5
 	b.LayoutOrder = order
 	b.Parent = MenuFrame
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
@@ -327,42 +393,48 @@ local function addToggle(name, initial, order, cb)
 	return b
 end
 
-local function addFovSlider(order)
-	local minFov, maxFov = 50, 420
+local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order, onChanged)
 	local holder = Instance.new("Frame")
-	holder.Size = UDim2.new(1, 0, 0, 44)
+	holder.Size = UDim2.new(1, 0, 0, 42)
 	holder.BackgroundColor3 = Color3.fromRGB(23, 29, 42)
 	holder.LayoutOrder = order
 	holder.Parent = MenuFrame
 	Instance.new("UICorner", holder).CornerRadius = UDim.new(0, 7)
 
+	local function fmt(v)
+		if isFloat then
+			return string.format("%s: %.2f", labelPrefix, v)
+		end
+		return string.format("%s: %d", labelPrefix, math.floor(v + 0.5))
+	end
+
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -14, 0, 20)
+	lbl.Size = UDim2.new(1, -14, 0, 19)
 	lbl.Position = UDim2.fromOffset(7, 2)
 	lbl.BackgroundTransparency = 1
-	lbl.Text = "حجم دائرة FOV: " .. tostring(State.FovRadius)
+	lbl.Text = fmt(initialVal)
 	lbl.TextColor3 = Color3.fromRGB(220, 240, 255)
 	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 12
+	lbl.TextSize = 11.8
 	lbl.TextXAlignment = Enum.TextXAlignment.Right
 	lbl.Parent = holder
 
 	local track = Instance.new("Frame")
-	track.Size = UDim2.new(1, -20, 0, 8)
-	track.Position = UDim2.fromOffset(10, 27)
+	track.Size = UDim2.new(1, -20, 0, 7)
+	track.Position = UDim2.fromOffset(10, 26)
 	track.BackgroundColor3 = Color3.fromRGB(48, 58, 80)
 	track.Parent = holder
 	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 
 	local fill = Instance.new("Frame")
-	local initRatio = math.clamp((State.FovRadius - minFov) / (maxFov - minFov), 0, 1)
+	local initRatio = math.clamp((initialVal - minVal) / (maxVal - minVal), 0, 1)
 	fill.Size = UDim2.new(initRatio, 0, 1, 0)
 	fill.BackgroundColor3 = Color3.fromRGB(0, 229, 168)
 	fill.Parent = track
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.fromOffset(14, 14)
+	knob.Size = UDim2.fromOffset(13, 13)
 	knob.AnchorPoint = Vector2.new(0.5, 0.5)
 	knob.Position = UDim2.new(initRatio, 0, 0.5, 0)
 	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
@@ -375,12 +447,12 @@ local function addFovSlider(order)
 		local absPos = track.AbsolutePosition.X
 		local absSize = math.max(track.AbsoluteSize.X, 1)
 		local alpha = math.clamp((inputX - absPos) / absSize, 0, 1)
-		local value = math.floor(minFov + (maxFov - minFov) * alpha + 0.5)
-		State.FovRadius = value
+		local raw = minVal + (maxVal - minVal) * alpha
+		local finalVal = isFloat and (math.floor(raw * 100 + 0.5) / 100) or math.floor(raw + 0.5)
 		fill.Size = UDim2.new(alpha, 0, 1, 0)
 		knob.Position = UDim2.new(alpha, 0, 0.5, 0)
-		lbl.Text = "حجم دائرة FOV: " .. tostring(value)
-		FovCircle.Size = UDim2.fromOffset(value * 2, value * 2)
+		lbl.Text = fmt(finalVal)
+		onChanged(finalVal)
 	end
 
 	track.InputBegan:Connect(function(input)
@@ -409,32 +481,59 @@ local function addFovSlider(order)
 	end)
 end
 
-local ScanCountLbl = addLabel("المكتشف: 0", 2, Color3.fromRGB(255, 215, 90))
-local TargetStatusLbl = addLabel("الهدف المكشوف: لا يوجد", 3, Color3.fromRGB(140, 215, 255))
+addLabel("اللعبة: " .. Profile.Title, 2, Color3.fromRGB(165, 240, 210))
+addLabel("الماب: " .. Profile.MapType, 3, Color3.fromRGB(160, 210, 255))
+local ScanCountLbl = addLabel("المكتشف: 0", 4, Color3.fromRGB(255, 215, 90))
+local TargetStatusLbl = addLabel("الهدف المكشوف: لا يوجد", 5, Color3.fromRGB(140, 215, 255))
 
-addToggle("Aimbot سلس (مكشوف فقط)", State.AimbotEnabled, 4, function(v)
+addToggle("Aimbot سلس (مكشوف فقط)", State.AimbotEnabled, 6, function(v)
 	State.AimbotEnabled = v
 end)
 
-addToggle("استهداف الرأس (Head)", State.AimHeadOnly, 5, function(v)
+local AimModeBtn = Instance.new("TextButton")
+AimModeBtn.Size = UDim2.new(1, 0, 0, 30)
+AimModeBtn.BackgroundColor3 = Color3.fromRGB(34, 48, 76)
+AimModeBtn.TextColor3 = Color3.fromRGB(170, 238, 255)
+AimModeBtn.Font = Enum.Font.GothamBold
+AimModeBtn.TextSize = 12
+AimModeBtn.LayoutOrder = 7
+AimModeBtn.Parent = MenuFrame
+Instance.new("UICorner", AimModeBtn).CornerRadius = UDim.new(0, 6)
+
+local function refreshAimModeBtn()
+	local mode = AIM_MODES[aimModeIndex]
+	CONFIG.AimMode = mode
+	AimModeBtn.Text = "أسلوب Aimbot: " .. (mode == "CAMERA" and "كاميرا مباشرة (Camera)" or "حركة ماوس مرنة (Mouse)")
+end
+refreshAimModeBtn()
+
+AimModeBtn.MouseButton1Click:Connect(function()
+	aimModeIndex += 1
+	if aimModeIndex > #AIM_MODES then
+		aimModeIndex = 1
+	end
+	refreshAimModeBtn()
+end)
+
+addToggle("استهداف الرأس (Head)", State.AimHeadOnly, 8, function(v)
 	State.AimHeadOnly = v
 end)
 
-addToggle("تجاهل الأصحاب (أعداء فقط)", State.EnemiesOnly, 6, function(v)
+addToggle("تجاهل الأصحاب (أعداء فقط)", State.EnemiesOnly, 9, function(v)
 	State.EnemiesOnly = v
 end)
 
-addToggle("تفعيل الكشف (ESP)", State.ShowESP, 7, function(v)
+addToggle("تفعيل الكشف (ESP)", State.ShowESP, 10, function(v)
 	State.ShowESP = v
 end)
 
 local ModeBtn = Instance.new("TextButton")
-ModeBtn.Size = UDim2.new(1, 0, 0, 31)
+ModeBtn.Size = UDim2.new(1, 0, 0, 30)
 ModeBtn.BackgroundColor3 = Color3.fromRGB(34, 46, 72)
 ModeBtn.TextColor3 = Color3.fromRGB(165, 235, 255)
 ModeBtn.Font = Enum.Font.GothamBold
-ModeBtn.TextSize = 12.5
-ModeBtn.LayoutOrder = 8
+ModeBtn.TextSize = 12
+ModeBtn.LayoutOrder = 11
 ModeBtn.Parent = MenuFrame
 Instance.new("UICorner", ModeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -457,15 +556,17 @@ ModeBtn.MouseButton1Click:Connect(function()
 	refreshModeBtn()
 end)
 
-addToggle("إظهار دائرة FOV", State.ShowFOV, 9, function(v)
-	State.ShowFOV = v
-	FovCircle.Visible = v
+addSlider("نعومة Aimbot", 0.05, 0.50, CONFIG.AimSmoothness, true, 12, function(v)
+	CONFIG.AimSmoothness = v
 end)
 
-addFovSlider(10)
+addSlider("حجم دائرة FOV", 50, 420, State.FovRadius, false, 13, function(v)
+	State.FovRadius = v
+	FovCircle.Size = UDim2.fromOffset(v * 2, v * 2)
+end)
 
 -- ==========================================
--- 4. نظام الكشف (ESP) المحسّن وتصميمه
+-- 5. نظام الكشف (ESP) المحسّن
 -- ==========================================
 local Entities = {}
 
@@ -489,7 +590,6 @@ local function createEspWidget(model)
 	boxStroke.Thickness = 1.4
 	boxStroke.Transparency = 0.12
 
-	-- شريط صحة جانبي
 	local hpBack = Instance.new("Frame")
 	hpBack.Name = "HpBack"
 	hpBack.Size = UDim2.new(0, 4, 1, 0)
@@ -508,7 +608,6 @@ local function createEspWidget(model)
 	hpFill.Parent = hpBack
 	Instance.new("UICorner", hpFill).CornerRadius = UDim.new(1, 0)
 
-	-- بطاقة معلومات علوية أنيقة
 	local badge = Instance.new("Frame")
 	badge.Name = "Badge"
 	badge.AnchorPoint = Vector2.new(0.5, 1)
@@ -529,7 +628,6 @@ local function createEspWidget(model)
 	nameLbl.Text = model.Name
 	nameLbl.Parent = badge
 
-	-- مؤشر الرأس
 	local headDot = Instance.new("Frame")
 	headDot.Name = "HeadDot"
 	headDot.Size = UDim2.fromOffset(7, 7)
@@ -695,7 +793,7 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 end
 
 -- ==========================================
--- 5. فحص دوري للكيانات + Aimbot سلس جداً
+-- 6. فحص دوري + Aimbot متكيف مع اللعبة والماب
 -- ==========================================
 task.spawn(function()
 	while true do
@@ -732,7 +830,7 @@ task.spawn(function()
 	end
 end)
 
-RunService:BindToRenderStep("WaseemAegisSmoothAimLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("WaseemAegisAdaptiveLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
@@ -778,9 +876,27 @@ RunService:BindToRenderStep("WaseemAegisSmoothAimLoop", Enum.RenderPriority.Came
 		or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
 
 	if State.AimbotEnabled and bestPart and aimActive then
-		local currentPos = cam.CFrame.Position
-		local desired = CFrame.lookAt(currentPos, bestPart.Position)
 		local step = 1 - math.exp(-14 * CONFIG.AimSmoothness * math.clamp(dt or (1 / 60), 0.001, 0.05))
-		cam.CFrame = cam.CFrame:Lerp(desired, math.clamp(step, 0.02, 0.85))
+		step = math.clamp(step, 0.02, 0.85)
+
+		if CONFIG.AimMode == "CAMERA" then
+			local currentPos = cam.CFrame.Position
+			local desired = CFrame.lookAt(currentPos, bestPart.Position)
+			cam.CFrame = cam.CFrame:Lerp(desired, step)
+		else
+			-- وضع مرن للألعاب ذات الكاميرا الخاصة أو التصويب المرن
+			local screenPt, vis = cam:WorldToViewportPoint(bestPart.Position)
+			if vis then
+				local offset = Vector2.new(screenPt.X - center.X, screenPt.Y - center.Y)
+				local currentPos = cam.CFrame.Position
+				local desired = CFrame.lookAt(currentPos, bestPart.Position)
+				cam.CFrame = cam.CFrame:Lerp(desired, step * 0.85)
+				pcall(function()
+					if type(mousemoverel) == "function" then
+						mousemoverel(offset.X * step * 0.65, offset.Y * step * 0.65)
+					end
+				end)
+			end
+		end
 	end
 end)
