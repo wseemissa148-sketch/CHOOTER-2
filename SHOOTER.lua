@@ -1,4 +1,4 @@
--- Waseem AEGIS Combat Script (Xeno / GitHub Ready)
+-- Waseem AEGIS Combat Script (Enhanced Detection + Aimbot + Magic Bullet)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -30,9 +30,9 @@ end
 local UiParent = getUiParent()
 
 local CONFIG = {
-	BotFolders = { "Bots", "Enemies", "AI", "Dummies", "NPCs" },
+	BotFolders = { "Bots", "Enemies", "AI", "Dummies", "NPCs", "Monsters", "Targets" },
 	ScanInterval = 0.25,
-	AimSmoothness = 0.45,
+	AimSmoothness = 0.55,
 	MaxRayDistance = 2000,
 }
 
@@ -41,12 +41,26 @@ local State = {
 	ShowHeads = true,
 	ShowHitboxes = true,
 	ShowFOV = true,
-	EnemiesOnly = true,
+	EnemiesOnly = false, -- خليتها false افتراضياً عشان تشوف الكل أول ما تفتح وتتأكد من الألوان
 	AimbotEnabled = true,
 	MagicBulletEnabled = true,
 	AimHeadOnly = true,
-	FovRadius = 165,
+	FovRadius = 175,
 }
+
+local function getRootPart(model)
+	if not model then return nil end
+	return model:FindFirstChild("HumanoidRootPart")
+		or model:FindFirstChild("Torso")
+		or model:FindFirstChild("UpperTorso")
+		or model.PrimaryPart
+		or model:FindFirstChildWhichIsA("BasePart")
+end
+
+local function getHeadPart(model)
+	if not model then return nil end
+	return model:FindFirstChild("Head") or getRootPart(model)
+end
 
 local function isTeammate(model)
 	local plr = Players:GetPlayerFromCharacter(model)
@@ -72,27 +86,31 @@ local function isTeammate(model)
 end
 
 local function isValidTargetModel(model)
-	if not model or model == LocalPlayer.Character then
+	if not model or not model:IsA("Model") or model == LocalPlayer.Character then
 		return false
 	end
 	local hum = model:FindFirstChildOfClass("Humanoid")
-	local root = model:FindFirstChild("HumanoidRootPart")
-	if not hum or hum.Health <= 0 or not root then
+	local root = getRootPart(model)
+	if hum then
+		if hum.Health <= 0 then
+			return false
+		end
+	elseif not root then
 		return false
 	end
-	return true
+	return root ~= nil
 end
 
 -- تنظيف أي واجهة سابقة
 pcall(function()
-	local oldGui = UiParent:FindFirstChild("WaseemAegisXenoGui")
+	local oldGui = UiParent:FindFirstChild("WaseemAegisShooterGui")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "WaseemAegisXenoGui"
+ScreenGui.Name = "WaseemAegisShooterGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -117,8 +135,8 @@ FovStroke.Transparency = 0.15
 -- نافذة المنيو
 local MenuFrame = Instance.new("Frame")
 MenuFrame.Name = "MenuFrame"
-MenuFrame.Size = UDim2.fromOffset(330, 425)
-MenuFrame.Position = UDim2.fromOffset(40, 110)
+MenuFrame.Size = UDim2.fromOffset(335, 455)
+MenuFrame.Position = UDim2.fromOffset(40, 100)
 MenuFrame.BackgroundColor3 = Color3.fromRGB(16, 20, 29)
 MenuFrame.BorderSizePixel = 0
 MenuFrame.Active = true
@@ -180,38 +198,39 @@ local function addToggle(name, initial, order, cb)
 	return b
 end
 
-addLabel("AEGIS XENO MENU", 1, Color3.fromRGB(0, 229, 168))
-local TargetStatusLbl = addLabel("الهدف: لا يوجد", 2, Color3.fromRGB(140, 215, 255))
+addLabel("AEGIS SHOOTER MENU", 1, Color3.fromRGB(0, 229, 168))
+local ScanCountLbl = addLabel("المكتشف في الماب: 0", 2, Color3.fromRGB(255, 215, 90))
+local TargetStatusLbl = addLabel("الهدف: لا يوجد", 3, Color3.fromRGB(140, 215, 255))
 
-addToggle("Aimbot سلس وقوي", State.AimbotEnabled, 3, function(v)
+addToggle("Aimbot سلس وقوي", State.AimbotEnabled, 4, function(v)
 	State.AimbotEnabled = v
 end)
 
-addToggle("Magic Bullet (توجيه الطلقة)", State.MagicBulletEnabled, 4, function(v)
+addToggle("Magic Bullet (توجيه الطلقة)", State.MagicBulletEnabled, 5, function(v)
 	State.MagicBulletEnabled = v
 end)
 
-addToggle("استهداف الرأس (Head)", State.AimHeadOnly, 5, function(v)
+addToggle("استهداف الرأس (Head)", State.AimHeadOnly, 6, function(v)
 	State.AimHeadOnly = v
 end)
 
-addToggle("تجاهل الأصحاب (أعداء فقط)", State.EnemiesOnly, 6, function(v)
+addToggle("تجاهل الأصحاب (أعداء فقط)", State.EnemiesOnly, 7, function(v)
 	State.EnemiesOnly = v
 end)
 
-addToggle("كشف الأماكن وراء الجدران (ESP)", State.ShowESP, 7, function(v)
+addToggle("كشف الأماكن وراء الجدران (ESP)", State.ShowESP, 8, function(v)
 	State.ShowESP = v
 end)
 
-addToggle("إظهار الرؤوس والأسماء (Head)", State.ShowHeads, 8, function(v)
+addToggle("إظهار الرؤوس والأسماء (Head)", State.ShowHeads, 9, function(v)
 	State.ShowHeads = v
 end)
 
-addToggle("إظهار Hitbox", State.ShowHitboxes, 9, function(v)
+addToggle("إظهار Hitbox", State.ShowHitboxes, 10, function(v)
 	State.ShowHitboxes = v
 end)
 
-addToggle("دائرة FOV الدائرية", State.ShowFOV, 10, function(v)
+addToggle("دائرة FOV الدائرية", State.ShowFOV, 11, function(v)
 	State.ShowFOV = v
 	FovCircle.Visible = v
 end)
@@ -264,7 +283,7 @@ local function collectAllInMap()
 
 	for _, child in ipairs(workspace:GetChildren()) do
 		if child:IsA("Model") and not seen[child] then
-			if child:FindFirstChildOfClass("Humanoid") and child:FindFirstChild("Head") then
+			if child:FindFirstChildOfClass("Humanoid") then
 				pushModel(child)
 			end
 		end
@@ -274,8 +293,8 @@ local function collectAllInMap()
 end
 
 local function getAimPart(model)
-	local head = model:FindFirstChild("Head")
-	local root = model:FindFirstChild("HumanoidRootPart")
+	local head = getHeadPart(model)
+	local root = getRootPart(model)
 	if State.AimHeadOnly then
 		return head or root
 	end
@@ -284,8 +303,8 @@ end
 
 local function updateRecordVisuals(rec, isLocked)
 	local model = rec.model
-	local root = model:FindFirstChild("HumanoidRootPart")
-	local head = model:FindFirstChild("Head")
+	local root = getRootPart(model)
+	local head = getHeadPart(model)
 
 	if not root or not isValidTargetModel(model) then
 		removeEntity(model)
@@ -305,16 +324,23 @@ local function updateRecordVisuals(rec, isLocked)
 
 	if State.ShowESP then
 		if not rec.highlight then
-			local hl = Instance.new("Highlight")
-			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-			hl.FillTransparency = 0.62
-			hl.OutlineTransparency = 0.08
-			hl.Adornee = model
-			hl.Parent = VisualContainer
-			rec.highlight = hl
+			local okHl, hl = pcall(function()
+				local h = Instance.new("Highlight")
+				h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				h.FillTransparency = 0.62
+				h.OutlineTransparency = 0.08
+				h.Adornee = model
+				h.Parent = VisualContainer
+				return h
+			end)
+			if okHl and hl then
+				rec.highlight = hl
+			end
 		end
-		rec.highlight.FillColor = color
-		rec.highlight.OutlineColor = color
+		if rec.highlight then
+			rec.highlight.FillColor = color
+			rec.highlight.OutlineColor = color
+		end
 	elseif rec.highlight then
 		rec.highlight:Destroy()
 		rec.highlight = nil
@@ -322,16 +348,23 @@ local function updateRecordVisuals(rec, isLocked)
 
 	if State.ShowHitboxes then
 		if not rec.box then
-			local bx = Instance.new("BoxHandleAdornment")
-			bx.AlwaysOnTop = true
-			bx.ZIndex = 5
-			bx.Transparency = 0.58
-			bx.Size = Vector3.new(4.2, 5.8, 3.0)
-			bx.Adornee = root
-			bx.Parent = VisualContainer
-			rec.box = bx
+			local okBx, bx = pcall(function()
+				local b = Instance.new("BoxHandleAdornment")
+				b.AlwaysOnTop = true
+				b.ZIndex = 5
+				b.Transparency = 0.58
+				b.Size = Vector3.new(4.2, 5.8, 3.0)
+				b.Adornee = root
+				b.Parent = VisualContainer
+				return b
+			end)
+			if okBx and bx then
+				rec.box = bx
+			end
 		end
-		rec.box.Color3 = color
+		if rec.box then
+			rec.box.Color3 = color
+		end
 	elseif rec.box then
 		rec.box:Destroy()
 		rec.box = nil
@@ -341,7 +374,7 @@ local function updateRecordVisuals(rec, isLocked)
 		if not rec.tag then
 			local bg = Instance.new("BillboardGui")
 			bg.AlwaysOnTop = true
-			bg.Size = UDim2.fromOffset(165, 32)
+			bg.Size = UDim2.fromOffset(170, 32)
 			bg.StudsOffset = Vector3.new(0, 2.3, 0)
 			bg.Adornee = head
 			bg.Parent = VisualContainer
@@ -409,17 +442,28 @@ pcall(function()
 			local newcc = (type(newcclosure) == "function" and newcclosure) or function(f) return f end
 			mt.__namecall = newcc(function(self, ...)
 				local method = getnamecallmethod()
-				if State.MagicBulletEnabled and self == workspace and method == "Raycast" then
-					local args = { ... }
-					local origin = args[1]
-					local direction = args[2]
-					local params = args[3]
-					if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
-						local part = MagicBullet.GetTargetPart()
-						if part then
-							local mag = math.max(direction.Magnitude, CONFIG.MaxRayDistance)
-							local newDir = (part.Position - origin).Unit * mag
-							return oldNamecall(self, origin, newDir, params)
+				if State.MagicBulletEnabled and self == workspace then
+					local part = MagicBullet.GetTargetPart()
+					if part then
+						if method == "Raycast" then
+							local args = { ... }
+							local origin = args[1]
+							local direction = args[2]
+							local params = args[3]
+							if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
+								local mag = math.max(direction.Magnitude, CONFIG.MaxRayDistance)
+								local newDir = (part.Position - origin).Unit * mag
+								return oldNamecall(self, origin, newDir, params)
+							end
+						elseif method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" then
+							local args = { ... }
+							local ray = args[1]
+							if typeof(ray) == "Ray" then
+								local mag = math.max(ray.Direction.Magnitude, CONFIG.MaxRayDistance)
+								local newDir = (part.Position - ray.Origin).Unit * mag
+								args[1] = Ray.new(ray.Origin, newDir)
+								return oldNamecall(self, unpack(args))
+							end
 						end
 					end
 				end
@@ -436,10 +480,14 @@ task.spawn(function()
 		task.wait(CONFIG.ScanInterval)
 		local found = collectAllInMap()
 		local activeSet = {}
+		local enemyCount = 0
 
 		for _, model in ipairs(found) do
 			activeSet[model] = true
 			local friend = isTeammate(model)
+			if not friend then
+				enemyCount += 1
+			end
 			local existing = Entities[model]
 			if not existing then
 				Entities[model] = {
@@ -459,11 +507,13 @@ task.spawn(function()
 				removeEntity(m)
 			end
 		end
+
+		ScanCountLbl.Text = string.format("المكتشف: %d | أعداء: %d", #found, enemyCount)
 	end
 end)
 
 -- حلقة الكاميرا والـ Aimbot
-RunService:BindToRenderStep("WaseemAegisXenoLoop", Enum.RenderPriority.Camera.Value + 1, function()
+RunService:BindToRenderStep("WaseemAegisShooterLoop", Enum.RenderPriority.Camera.Value + 1, function()
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
