@@ -1,4 +1,4 @@
--- Waseem AEGIS Smooth Universal + STRAFE FPS (Head Aimbot + Magic Bullet + Unified ESP)
+-- Waseem AEGIS Fixed Teams + Smooth Universal + STRAFE FPS (Head Aimbot + Magic Bullet + ESP)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -73,7 +73,7 @@ local Profile = detectGameAndMapProfile()
 -- ==========================================
 local CONFIG = {
 	EntityFolders = Profile.Folders,
-	ScanInterval = 0.35, -- فحص متوازن بدون تقطيع
+	ScanInterval = 0.30,
 	AimSmoothness = Profile.Smoothness,
 	AimMode = "CAMERA", -- "CAMERA" أو "MOUSE_DELTA"
 	MaxRayDistance = 4000,
@@ -89,7 +89,7 @@ local State = {
 	ShowESP = true,
 	EspModeIndex = 1,
 	ShowFOV = true,
-	EnemiesOnly = false,
+	EnemiesOnly = true, -- مفعّل افتراضياً لتجنب خلط الأصحاب مع الأعداء
 	AimbotEnabled = true,
 	MagicBulletEnabled = true,
 	StrictWallCheck = true,
@@ -97,7 +97,7 @@ local State = {
 }
 
 -- ==========================================
--- 3. أدوات الكيانات وفحص الرؤية
+-- 3. أدوات الكيانات، تحديد الأصحاب/الأعداء، وفحص الرؤية
 -- ==========================================
 local function getRootPart(model)
 	if not model then return nil end
@@ -122,24 +122,112 @@ local function getHumanoid(model)
 	return model:FindFirstChildOfClass("Humanoid")
 end
 
-local function isTeammate(model)
+local function normalizeTeamValue(val)
+	if val == nil then return nil end
+	if typeof(val) == "BrickColor" then
+		return val.Name
+	end
+	if typeof(val) == "Color3" then
+		return string.format("%.2f,%.2f,%.2f", val.R, val.G, val.B)
+	end
+	return string.lower(string.gsub(tostring(val), "%s+", ""))
+end
+
+local TEAM_ATTR_KEYS = { "Team", "Squad", "Faction", "Side", "Alliance", "TeamName", "TeamColor" }
+
+local function getEntityTeamKey(model)
 	local plr = Players:GetPlayerFromCharacter(model)
+
 	if plr then
-		if plr == LocalPlayer then
-			return true
+		if plr.Team then
+			return "TEAM:" .. tostring(plr.Team.Name)
 		end
-		if LocalPlayer.Team and plr.Team then
-			return LocalPlayer.Team == plr.Team
+		if plr.TeamColor and plr.TeamColor ~= BrickColor.new("Medium stone grey") then
+			return "TCOLOR:" .. tostring(plr.TeamColor.Name)
 		end
-		if LocalPlayer.TeamColor ~= BrickColor.new("Medium stone grey") and plr.TeamColor == LocalPlayer.TeamColor then
-			return true
+		for _, key in ipairs(TEAM_ATTR_KEYS) do
+			local v = plr:GetAttribute(key)
+			if v ~= nil and normalizeTeamValue(v) ~= "" then
+				return "PATTR:" .. key .. ":" .. normalizeTeamValue(v)
+			end
 		end
 	end
 
-	local myTeamAttr = LocalPlayer:GetAttribute("Team")
-	local targetTeamAttr = model:GetAttribute("Team")
-	if myTeamAttr ~= nil and targetTeamAttr ~= nil then
-		return tostring(myTeamAttr) == tostring(targetTeamAttr)
+	if model then
+		for _, key in ipairs(TEAM_ATTR_KEYS) do
+			local v = model:GetAttribute(key)
+			if v ~= nil and normalizeTeamValue(v) ~= "" then
+				return "MATTR:" .. key .. ":" .. normalizeTeamValue(v)
+			end
+		end
+
+		local parent = model.Parent
+		if parent and parent ~= workspace then
+			local pName = string.lower(parent.Name)
+			if string.find(pName, "ally", 1, true) or string.find(pName, "friend", 1, true) or string.find(pName, "mate", 1, true) then
+				return "GROUP:ALLY"
+			elseif string.find(pName, "enemy", 1, true) or string.find(pName, "hostile", 1, true) or string.find(pName, "bot", 1, true) then
+				return "GROUP:ENEMY_" .. tostring(model:GetDebugId())
+			elseif parent:IsA("Folder") or parent:IsA("Model") then
+				return "PARENT:" .. tostring(parent.Name)
+			end
+		end
+	end
+
+	return nil
+end
+
+local function getLocalTeamKey()
+	if LocalPlayer.Team then
+		return "TEAM:" .. tostring(LocalPlayer.Team.Name)
+	end
+	if LocalPlayer.TeamColor and LocalPlayer.TeamColor ~= BrickColor.new("Medium stone grey") then
+		return "TCOLOR:" .. tostring(LocalPlayer.TeamColor.Name)
+	end
+	for _, key in ipairs(TEAM_ATTR_KEYS) do
+		local v = LocalPlayer:GetAttribute(key)
+		if v ~= nil and normalizeTeamValue(v) ~= "" then
+			return "PATTR:" .. key .. ":" .. normalizeTeamValue(v)
+		end
+	end
+	if LocalPlayer.Character then
+		for _, key in ipairs(TEAM_ATTR_KEYS) do
+			local v = LocalPlayer.Character:GetAttribute(key)
+			if v ~= nil and normalizeTeamValue(v) ~= "" then
+				return "MATTR:" .. key .. ":" .. normalizeTeamValue(v)
+			end
+		end
+	end
+	return nil
+end
+
+local function isTeammate(model)
+	local plr = Players:GetPlayerFromCharacter(model)
+	if plr == LocalPlayer or model == LocalPlayer.Character then
+		return true
+	end
+
+	local targetKey = getEntityTeamKey(model)
+	if targetKey == "GROUP:ALLY" then
+		return true
+	end
+
+	local myKey = getLocalTeamKey()
+	if myKey and targetKey then
+		-- مقارنة اسم الفريق الفعلي بغض النظر عن البادئة إذا تطابقا
+		local myClean = string.gsub(myKey, "^[A-Z]+:", "")
+		local targetClean = string.gsub(targetKey, "^[A-Z]+:", "")
+		if myClean ~= "" and myClean == targetClean then
+			return true
+		end
+		return myKey == targetKey
+	end
+
+	-- فحص إضافي للـ TeamColor المباشر إذا وُجد
+	if plr and LocalPlayer.TeamColor and plr.TeamColor == LocalPlayer.TeamColor then
+		if LocalPlayer.TeamColor ~= BrickColor.new("Medium stone grey") then
+			return true
+		end
 	end
 
 	return false
@@ -220,14 +308,14 @@ end
 -- 4. واجهة المستخدم + إخفاء/إظهار + سلايدرات
 -- ==========================================
 pcall(function()
-	local oldGui = UiParent:FindFirstChild("WaseemAegisSmoothGui")
+	local oldGui = UiParent:FindFirstChild("WaseemAegisTeamFixGui")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "WaseemAegisSmoothGui"
+ScreenGui.Name = "WaseemAegisTeamFixGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -308,7 +396,7 @@ local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Size = UDim2.new(1, -40, 1, 0)
 TitleLbl.Position = UDim2.new(0, 0, 0, 0)
 TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "AEGIS SMOOTH HEAD + MAGIC"
+TitleLbl.Text = "AEGIS TEAM + HEAD + MAGIC"
 TitleLbl.TextColor3 = Color3.fromRGB(0, 235, 175)
 TitleLbl.Font = Enum.Font.GothamBold
 TitleLbl.TextSize = 13
@@ -468,7 +556,7 @@ local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order
 end
 
 addLabel("اللعبة: " .. Profile.Title, 2, Color3.fromRGB(165, 240, 210))
-local ScanCountLbl = addLabel("أهداف مكتشفة: 0", 3, Color3.fromRGB(255, 215, 90))
+local ScanCountLbl = addLabel("أعداء: 0 | أصحاب: 0", 3, Color3.fromRGB(255, 215, 90))
 local TargetStatusLbl = addLabel("الهدف المقفل: لا يوجد", 4, Color3.fromRGB(140, 215, 255))
 
 addToggle("Aimbot سلس على الرأس", State.AimbotEnabled, 5, function(v)
@@ -487,7 +575,7 @@ addToggle("فحص الجدران (Wall Check)", State.StrictWallCheck, 8, functi
 	State.StrictWallCheck = v
 end)
 
-addToggle("تجاهل الأصحاب فقط (Enemies Only)", State.EnemiesOnly, 9, function(v)
+addToggle("تجاهل الأصحاب (أعداء فقط)", State.EnemiesOnly, 9, function(v)
 	State.EnemiesOnly = v
 end)
 
@@ -663,12 +751,10 @@ local function collectAllEntities()
 		end
 	end
 
-	-- 1) جميع اللاعبين
 	for _, plr in ipairs(Players:GetPlayers()) do
 		pushModel(plr.Character)
 	end
 
-	-- 2) مجلدات البوتات والكيانات (فحص مباشر وأبناء مباشرين لتجنب الثقل)
 	for _, folderName in ipairs(CONFIG.EntityFolders) do
 		local folder = workspace:FindFirstChild(folderName)
 		if folder then
@@ -686,7 +772,6 @@ local function collectAllEntities()
 		end
 	end
 
-	-- 3) النماذج المباشرة تحت workspace
 	for _, child in ipairs(workspace:GetChildren()) do
 		if child:IsA("Model") then
 			pushModel(child)
@@ -713,7 +798,8 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 		return
 	end
 
-	local show = State.ShowESP and visibleOnScreen and ((not State.EnemiesOnly) or (not rec.friend))
+	local isFriend = rec.friend
+	local show = State.ShowESP and visibleOnScreen and ((not State.EnemiesOnly) or (not isFriend))
 	if not show then
 		ui.rootFrame.Visible = false
 		ui.headDot.Visible = false
@@ -738,7 +824,7 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 	local topY = math.min(topScreen.Y, botScreen.Y)
 
 	local col = isLocked and Color3.fromRGB(0, 255, 255)
-		or (rec.friend and Color3.fromRGB(60, 230, 125) or Color3.fromRGB(255, 65, 100))
+		or (isFriend and Color3.fromRGB(55, 235, 120) or Color3.fromRGB(255, 65, 100))
 
 	local mode = ESP_MODES[State.EspModeIndex]
 
@@ -764,8 +850,9 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 		end
 
 		local distStuds = math.floor((cam.CFrame.Position - root.Position).Magnitude)
+		local roleTag = isFriend and "[ALLY] " or ""
 		local lockTag = isLocked and " [LOCK]" or ""
-		local labelText = string.format("%s • %dm%s", model.Name, distStuds, lockTag)
+		local labelText = string.format("%s%s • %dm%s", roleTag, model.Name, distStuds, lockTag)
 		ui.nameLbl.Text = labelText
 		ui.nameLbl.TextColor3 = col
 		ui.badge.Size = UDim2.fromOffset(math.clamp(#labelText * 7.5 + 16, 75, 220), 18)
@@ -786,7 +873,7 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 end
 
 -- ==========================================
--- 6. Magic Bullet على الرأس (متناسق مع الهدف المقفل)
+-- 6. Magic Bullet على الرأس (للأعداء المكشوفين فقط)
 -- ==========================================
 local MagicBullet = {}
 
@@ -875,17 +962,25 @@ pcall(function()
 end)
 
 -- ==========================================
--- 7. فحص دوري خفيف + Head Aimbot سلس ومتناسق
+-- 7. فحص دوري + Head Aimbot سلس ومتناسق
 -- ==========================================
 task.spawn(function()
 	while true do
 		task.wait(CONFIG.ScanInterval)
 		local found = collectAllEntities()
 		local activeSet = {}
+		local enemyCount = 0
+		local allyCount = 0
 
 		for _, model in ipairs(found) do
 			activeSet[model] = true
 			local friend = isTeammate(model)
+			if friend then
+				allyCount += 1
+			else
+				enemyCount += 1
+			end
+
 			local existing = Entities[model]
 			if not existing then
 				Entities[model] = {
@@ -904,11 +999,11 @@ task.spawn(function()
 			end
 		end
 
-		ScanCountLbl.Text = string.format("أهداف مكتشفة: %d", #found)
+		ScanCountLbl.Text = string.format("أعداء: %d | أصحاب: %d", enemyCount, allyCount)
 	end
 end)
 
-RunService:BindToRenderStep("WaseemAegisSmoothLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("WaseemAegisTeamFixLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
