@@ -1,4 +1,4 @@
--- Waseem AEGIS Strong Head Aimbot + Magic Bullet (No ESP, FOV + Wall Check, Teammates Excluded, Multi-Name Enemies)
+-- Waseem AEGIS Direct Strong Head Aimbot + Magic Bullet (No ESP, No Name Picker, FOV + Wall Check, Teammates Excluded)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -61,7 +61,7 @@ local function detectGameProfile()
 		Title = gameTitle,
 		IsStrafeFps = isStrafeFps,
 		Folders = #activeFolders > 0 and activeFolders or candidateFolders,
-		Smoothness = isStrafeFps and 0.28 or 0.24,
+		Smoothness = isStrafeFps and 0.35 or 0.30,
 	}
 end
 
@@ -87,13 +87,9 @@ local State = {
 	ShowFOV = true,
 	AimbotEnabled = true,
 	MagicBulletEnabled = true,
-	WallCheckEnabled = true, -- مفعل دائماً لمنع الضرب من وراء الجدران
-	FovRadius = 185,
+	WallCheckEnabled = true,
+	FovRadius = 190,
 }
-
--- أسماء أعداء متعددة ثابتة تبقى حتى بعد الموت والريسباون
-local SelectedEnemyNames = {}
-local DiscoveredNames = {}
 
 -- ==========================================
 -- 3. فحص الفرق، الأعداء والبوتات، والرؤية داخل الـ FOV
@@ -238,40 +234,11 @@ local function getHumanoid(model)
 	return model:FindFirstChildOfClass("Humanoid")
 end
 
-local function hasAnySelectedNames()
-	for _, flag in pairs(SelectedEnemyNames) do
-		if flag then
-			return true
-		end
-	end
-	return false
-end
-
-local function getEntityIdentifierName(model)
-	if not model then return "" end
-	local plr = Players:GetPlayerFromCharacter(model)
-	if plr then
-		return plr.Name
-	end
-	return model.Name
-end
-
-local function isEnemyByNameFilter(model)
-	if not hasAnySelectedNames() then
-		return true
-	end
-	local idName = getEntityIdentifierName(model)
-	return SelectedEnemyNames[idName] == true or SelectedEnemyNames[model.Name] == true
-end
-
 local function isValidEnemyTarget(model)
 	if not model or not model:IsA("Model") then
 		return false
 	end
 	if isTeammateOrSelf(model) then
-		return false
-	end
-	if not isEnemyByNameFilter(model) then
 		return false
 	end
 
@@ -289,7 +256,7 @@ local function isValidEnemyTarget(model)
 	return (head ~= nil) or (root ~= nil)
 end
 
--- فحص صارم للرؤية: يمنع الضرب أو القفل من خلف الجدران أو العوائق الصلبة
+-- فحص الرؤية: يمنع الضرب أو القفل من وراء الجدران الصلبة
 local function isVisibleToPlayer(targetPart, targetModel)
 	local cam = workspace.CurrentCamera
 	if not cam or not targetPart or not targetModel then
@@ -342,17 +309,17 @@ local function isVisibleToPlayer(targetPart, targetModel)
 end
 
 -- ==========================================
--- 4. واجهة المستخدم (بدون ESP - إيمبوت + ماجيك + أسماء)
+-- 4. واجهة المستخدم (مباشرة وبسيطة بدون أسماء وبدون ESP)
 -- ==========================================
 pcall(function()
-	local oldGui = UiParent:FindFirstChild("WaseemAegisAimMagicGui")
+	local oldGui = UiParent:FindFirstChild("WaseemAegisDirectGui")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "WaseemAegisAimMagicGui"
+ScreenGui.Name = "WaseemAegisDirectGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -395,8 +362,8 @@ rStroke.Thickness = 1.2
 
 local MenuFrame = Instance.new("Frame")
 MenuFrame.Name = "MenuFrame"
-MenuFrame.Size = UDim2.fromOffset(355, 535)
-MenuFrame.Position = UDim2.fromOffset(36, 70)
+MenuFrame.Size = UDim2.fromOffset(340, 385)
+MenuFrame.Position = UDim2.fromOffset(36, 80)
 MenuFrame.BackgroundColor3 = Color3.fromRGB(14, 18, 27)
 MenuFrame.BorderSizePixel = 0
 MenuFrame.Active = true
@@ -411,13 +378,13 @@ mStroke.Color = Color3.fromRGB(0, 229, 168)
 mStroke.Thickness = 1.3
 
 local pad = Instance.new("UIPadding", MenuFrame)
-pad.PaddingTop = UDim.new(0, 9)
-pad.PaddingBottom = UDim.new(0, 9)
-pad.PaddingLeft = UDim.new(0, 9)
-pad.PaddingRight = UDim.new(0, 9)
+pad.PaddingTop = UDim.new(0, 10)
+pad.PaddingBottom = UDim.new(0, 10)
+pad.PaddingLeft = UDim.new(0, 10)
+pad.PaddingRight = UDim.new(0, 10)
 
 local list = Instance.new("UIListLayout", MenuFrame)
-list.Padding = UDim.new(0, 5)
+list.Padding = UDim.new(0, 6)
 list.SortOrder = Enum.SortOrder.LayoutOrder
 
 local HeaderBar = Instance.new("Frame")
@@ -430,7 +397,7 @@ local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Size = UDim2.new(1, -40, 1, 0)
 TitleLbl.Position = UDim2.new(0, 0, 0, 0)
 TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "AEGIS STRONG AIM + MAGIC"
+TitleLbl.Text = "AEGIS HEAD AIM + MAGIC"
 TitleLbl.TextColor3 = Color3.fromRGB(0, 235, 175)
 TitleLbl.Font = Enum.Font.GothamBold
 TitleLbl.TextSize = 12.5
@@ -464,12 +431,12 @@ end)
 
 local function addLabel(txt, order, col)
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, 0, 0, 17)
+	l.Size = UDim2.new(1, 0, 0, 18)
 	l.BackgroundTransparency = 1
 	l.Text = txt
 	l.TextColor3 = col or Color3.fromRGB(235, 242, 250)
 	l.Font = Enum.Font.GothamBold
-	l.TextSize = 11.2
+	l.TextSize = 11.5
 	l.TextXAlignment = Enum.TextXAlignment.Right
 	l.LayoutOrder = order
 	l.Parent = MenuFrame
@@ -478,9 +445,9 @@ end
 
 local function addToggle(name, initial, order, cb)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 28)
+	b.Size = UDim2.new(1, 0, 0, 29)
 	b.Font = Enum.Font.GothamSemibold
-	b.TextSize = 11.5
+	b.TextSize = 11.8
 	b.LayoutOrder = order
 	b.Parent = MenuFrame
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
@@ -503,7 +470,7 @@ end
 
 local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order, onChanged)
 	local holder = Instance.new("Frame")
-	holder.Size = UDim2.new(1, 0, 0, 38)
+	holder.Size = UDim2.new(1, 0, 0, 40)
 	holder.BackgroundColor3 = Color3.fromRGB(23, 29, 42)
 	holder.LayoutOrder = order
 	holder.Parent = MenuFrame
@@ -517,19 +484,19 @@ local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order
 	end
 
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -14, 0, 16)
+	lbl.Size = UDim2.new(1, -14, 0, 17)
 	lbl.Position = UDim2.fromOffset(7, 2)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = fmt(initialVal)
 	lbl.TextColor3 = Color3.fromRGB(220, 240, 255)
 	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 11.2
+	lbl.TextSize = 11.5
 	lbl.TextXAlignment = Enum.TextXAlignment.Right
 	lbl.Parent = holder
 
 	local track = Instance.new("Frame")
 	track.Size = UDim2.new(1, -20, 0, 6)
-	track.Position = UDim2.fromOffset(10, 24)
+	track.Position = UDim2.fromOffset(10, 25)
 	track.BackgroundColor3 = Color3.fromRGB(48, 58, 80)
 	track.Parent = holder
 	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
@@ -590,133 +557,27 @@ local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order
 end
 
 local ScanCountLbl = addLabel("أعداء وبوتات متاحون: 0", 2, Color3.fromRGB(255, 215, 90))
-local TargetStatusLbl = addLabel("الهدف المقفل (FOV + مكشوف): لا يوجد", 3, Color3.fromRGB(140, 215, 255))
+local TargetStatusLbl = addLabel("الهدف المقفل: لا يوجد", 3, Color3.fromRGB(140, 215, 255))
 
-local ActionsRow = Instance.new("Frame")
-ActionsRow.Size = UDim2.new(1, 0, 0, 26)
-ActionsRow.BackgroundTransparency = 1
-ActionsRow.LayoutOrder = 4
-ActionsRow.Parent = MenuFrame
-
-local RefreshNamesBtn = Instance.new("TextButton")
-RefreshNamesBtn.Size = UDim2.new(0.58, -3, 1, 0)
-RefreshNamesBtn.Position = UDim2.new(0, 0, 0, 0)
-RefreshNamesBtn.BackgroundColor3 = Color3.fromRGB(34, 96, 148)
-RefreshNamesBtn.TextColor3 = Color3.fromRGB(235, 248, 255)
-RefreshNamesBtn.Text = "ريفريش الأسامي"
-RefreshNamesBtn.Font = Enum.Font.GothamBold
-RefreshNamesBtn.TextSize = 11.2
-RefreshNamesBtn.Parent = ActionsRow
-Instance.new("UICorner", RefreshNamesBtn).CornerRadius = UDim.new(0, 6)
-
-local ClearPickedBtn = Instance.new("TextButton")
-ClearPickedBtn.Size = UDim2.new(0.42, -3, 1, 0)
-ClearPickedBtn.Position = UDim2.new(0.58, 3, 0, 0)
-ClearPickedBtn.BackgroundColor3 = Color3.fromRGB(92, 42, 54)
-ClearPickedBtn.TextColor3 = Color3.fromRGB(255, 225, 232)
-ClearPickedBtn.Text = "الكل (إلغاء تحديد)"
-ClearPickedBtn.Font = Enum.Font.GothamBold
-ClearPickedBtn.TextSize = 10.8
-ClearPickedBtn.Parent = ActionsRow
-Instance.new("UICorner", ClearPickedBtn).CornerRadius = UDim.new(0, 6)
-
-local NamePickerScroll = Instance.new("ScrollingFrame")
-NamePickerScroll.Name = "NamePickerScroll"
-NamePickerScroll.Size = UDim2.new(1, 0, 0, 102)
-NamePickerScroll.BackgroundColor3 = Color3.fromRGB(20, 25, 37)
-NamePickerScroll.BorderSizePixel = 0
-NamePickerScroll.ScrollBarThickness = 4
-NamePickerScroll.CanvasSize = UDim2.fromOffset(0, 0)
-NamePickerScroll.LayoutOrder = 5
-NamePickerScroll.Parent = MenuFrame
-Instance.new("UICorner", NamePickerScroll).CornerRadius = UDim.new(0, 7)
-
-local namePad = Instance.new("UIPadding", NamePickerScroll)
-namePad.PaddingTop = UDim.new(0, 5)
-namePad.PaddingBottom = UDim.new(0, 5)
-namePad.PaddingLeft = UDim.new(0, 6)
-namePad.PaddingRight = UDim.new(0, 6)
-
-local nameLayout = Instance.new("UIListLayout", NamePickerScroll)
-nameLayout.Padding = UDim.new(0, 4)
-nameLayout.SortOrder = Enum.SortOrder.LayoutOrder
-
-local function rebuildNameButtons()
-	for _, child in ipairs(NamePickerScroll:GetChildren()) do
-		if child:IsA("TextButton") then
-			child:Destroy()
-		end
-	end
-
-	local combined = {}
-	local seen = {}
-
-	for name, isPicked in pairs(SelectedEnemyNames) do
-		if isPicked and not seen[name] then
-			seen[name] = true
-			table.insert(combined, name)
-		end
-	end
-
-	for _, name in ipairs(DiscoveredNames) do
-		if not seen[name] then
-			seen[name] = true
-			table.insert(combined, name)
-		end
-	end
-
-	table.sort(combined)
-
-	for idx, name in ipairs(combined) do
-		local isPicked = SelectedEnemyNames[name] == true
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, 0, 0, 24)
-		btn.LayoutOrder = idx
-		btn.Font = Enum.Font.GothamBold
-		btn.TextSize = 11
-		btn.Text = (isPicked and "[عدو محدد] " or "[إضافة عدو] ") .. name
-		btn.BackgroundColor3 = isPicked and Color3.fromRGB(168, 42, 68) or Color3.fromRGB(32, 40, 56)
-		btn.TextColor3 = isPicked and Color3.fromRGB(255, 232, 236) or Color3.fromRGB(220, 230, 245)
-		btn.Parent = NamePickerScroll
-		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
-
-		btn.MouseButton1Click:Connect(function()
-			if SelectedEnemyNames[name] then
-				SelectedEnemyNames[name] = nil
-			else
-				SelectedEnemyNames[name] = true
-			end
-			rebuildNameButtons()
-		end)
-	end
-
-	NamePickerScroll.CanvasSize = UDim2.fromOffset(0, math.max(#combined * 28 + 10, 20))
-end
-
-ClearPickedBtn.MouseButton1Click:Connect(function()
-	table.clear(SelectedEnemyNames)
-	rebuildNameButtons()
-end)
-
-addToggle("Aimbot قوي على الرأس (داخل FOV)", State.AimbotEnabled, 6, function(v)
+addToggle("Aimbot على الرأس (داخل FOV)", State.AimbotEnabled, 4, function(v)
 	State.AimbotEnabled = v
 end)
 
-addToggle("Magic Bullet قوي على الرأس (مكشوف فقط)", State.MagicBulletEnabled, 7, function(v)
+addToggle("Magic Bullet على الرأس (مكشوف فقط)", State.MagicBulletEnabled, 5, function(v)
 	State.MagicBulletEnabled = v
 end)
 
-addToggle("إظهار دائرة FOV", State.ShowFOV, 8, function(v)
+addToggle("إظهار دائرة FOV", State.ShowFOV, 6, function(v)
 	State.ShowFOV = v
 end)
 
 local AimModeBtn = Instance.new("TextButton")
-AimModeBtn.Size = UDim2.new(1, 0, 0, 27)
+AimModeBtn.Size = UDim2.new(1, 0, 0, 28)
 AimModeBtn.BackgroundColor3 = Color3.fromRGB(34, 48, 76)
 AimModeBtn.TextColor3 = Color3.fromRGB(170, 238, 255)
 AimModeBtn.Font = Enum.Font.GothamBold
-AimModeBtn.TextSize = 11.2
-AimModeBtn.LayoutOrder = 9
+AimModeBtn.TextSize = 11.5
+AimModeBtn.LayoutOrder = 7
 AimModeBtn.Parent = MenuFrame
 Instance.new("UICorner", AimModeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -735,11 +596,11 @@ AimModeBtn.MouseButton1Click:Connect(function()
 	refreshAimModeBtn()
 end)
 
-addSlider("قوة وسرعة Aimbot", 0.08, 0.80, CONFIG.AimSmoothness, true, 10, function(v)
+addSlider("قوة Aimbot", 0.10, 0.90, CONFIG.AimSmoothness, true, 8, function(v)
 	CONFIG.AimSmoothness = v
 end)
 
-addSlider("حجم دائرة FOV", 40, 420, State.FovRadius, false, 11, function(v)
+addSlider("حجم دائرة FOV", 40, 420, State.FovRadius, false, 9, function(v)
 	State.FovRadius = v
 	FovCircle.Size = UDim2.fromOffset(v * 2, v * 2)
 end)
@@ -751,42 +612,20 @@ local ActiveEnemyModels = {}
 local LockedPart = nil
 local LockedModel = nil
 
-local function scanNamesAndEnemies()
-	local names = {}
-	local seenNames = {}
-	local enemies = {}
-	local seenModels = {}
+local function collectEnemies()
+	local listModels = {}
+	local seen = {}
 
-	local function registerName(n)
-		if n and n ~= "" and n ~= LocalPlayer.Name and not seenNames[n] then
-			seenNames[n] = true
-			table.insert(names, n)
-		end
-	end
-
-	local function considerModel(m)
-		if not m or not m:IsA("Model") or m == LocalPlayer.Character then
-			return
-		end
-		local plr = Players:GetPlayerFromCharacter(m)
-		if plr == LocalPlayer then
-			return
-		end
-
-		if not isTeammateOrSelf(m) then
-			registerName(getEntityIdentifierName(m))
-			registerName(m.Name)
-		end
-
-		if not seenModels[m] and isValidEnemyTarget(m) then
-			seenModels[m] = true
-			table.insert(enemies, m)
+	local function pushEnemy(m)
+		if m and not seen[m] and isValidEnemyTarget(m) then
+			seen[m] = true
+			table.insert(listModels, m)
 		end
 	end
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer then
-			considerModel(plr.Character)
+			pushEnemy(plr.Character)
 		end
 	end
 
@@ -795,11 +634,11 @@ local function scanNamesAndEnemies()
 		if folder then
 			for _, child in ipairs(folder:GetChildren()) do
 				if child:IsA("Model") then
-					considerModel(child)
+					pushEnemy(child)
 				else
 					for _, sub in ipairs(child:GetChildren()) do
 						if sub:IsA("Model") then
-							considerModel(sub)
+							pushEnemy(sub)
 						end
 					end
 				end
@@ -809,21 +648,16 @@ local function scanNamesAndEnemies()
 
 	for _, child in ipairs(workspace:GetChildren()) do
 		if child:IsA("Model") then
-			considerModel(child)
+			pushEnemy(child)
 		end
 	end
 
-	DiscoveredNames = names
-	ActiveEnemyModels = enemies
-	return enemies
-end
-
-local function getAimHeadPart(model)
-	return getHeadPart(model)
+	ActiveEnemyModels = listModels
+	return listModels
 end
 
 -- ==========================================
--- 6. Magic Bullet قوي (للأعداء المكشوفين داخل الـ FOV فقط، بدون ضرب وراء الحيطان أو على الأصحاب)
+-- 6. Magic Bullet على الرأس (للأعداء المكشوفين داخل الـ FOV فقط)
 -- ==========================================
 local MagicBullet = {}
 
@@ -918,28 +752,19 @@ pcall(function()
 end)
 
 -- ==========================================
--- 7. حلقة الفحص + Head Aimbot قوي داخل الـ FOV ومكشوف فقط
+-- 7. فحص دوري + Head Aimbot مباشر وشغّال
 -- ==========================================
-local function runScanStep()
-	local enemies = scanNamesAndEnemies()
-	ScanCountLbl.Text = string.format("أعداء وبوتات متاحون: %d", #enemies)
-	rebuildNameButtons()
-end
-
-RefreshNamesBtn.MouseButton1Click:Connect(function()
-	runScanStep()
-end)
-
 task.spawn(function()
-	runScanStep()
+	local enemies = collectEnemies()
+	ScanCountLbl.Text = string.format("أعداء وبوتات متاحون: %d", #enemies)
 	while true do
 		task.wait(CONFIG.ScanInterval)
-		local enemies = scanNamesAndEnemies()
+		enemies = collectEnemies()
 		ScanCountLbl.Text = string.format("أعداء وبوتات متاحون: %d", #enemies)
 	end
 end)
 
-RunService:BindToRenderStep("WaseemAegisStrongAimLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("WaseemAegisDirectAimLoop", Enum.RenderPriority.Camera.Value + 2, function(dt)
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
@@ -956,7 +781,7 @@ RunService:BindToRenderStep("WaseemAegisStrongAimLoop", Enum.RenderPriority.Came
 
 	for _, model in ipairs(ActiveEnemyModels) do
 		if isValidEnemyTarget(model) then
-			local head = getAimHeadPart(model)
+			local head = getHeadPart(model)
 			if head then
 				local screenPt, vis = cam:WorldToViewportPoint(head.Position)
 				if vis and screenPt.Z > 0 then
@@ -975,34 +800,38 @@ RunService:BindToRenderStep("WaseemAegisStrongAimLoop", Enum.RenderPriority.Came
 	LockedModel = bestModel
 
 	if bestModel then
-		TargetStatusLbl.Text = "الهدف المقفل (FOV + مكشوف): " .. getEntityIdentifierName(bestModel)
+		TargetStatusLbl.Text = "الهدف المقفل: " .. bestModel.Name
 	else
-		TargetStatusLbl.Text = "الهدف المقفل (FOV + مكشوف): لا يوجد"
+		TargetStatusLbl.Text = "الهدف المقفل: لا يوجد"
 	end
 
 	local aimActive = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 		or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
 
 	if State.AimbotEnabled and bestPart and aimActive then
-		local smoothAlpha = 1 - math.exp(-22 * CONFIG.AimSmoothness * clampedDt * 60)
-		smoothAlpha = math.clamp(smoothAlpha, 0.08, 0.90)
+		local alpha = 1 - math.exp(-28 * CONFIG.AimSmoothness * clampedDt * 60)
+		alpha = math.clamp(alpha, 0.12, 0.95)
 
 		if CONFIG.AimMode == "CAMERA" then
 			local currentPos = cam.CFrame.Position
-			local desired = CFrame.lookAt(currentPos, bestPart.Position)
-			cam.CFrame = cam.CFrame:Lerp(desired, smoothAlpha)
+			local targetLook = CFrame.lookAt(currentPos, bestPart.Position)
+			cam.CFrame = cam.CFrame:Lerp(targetLook, alpha)
 		else
 			local screenPt, vis = cam:WorldToViewportPoint(bestPart.Position)
 			if vis then
 				local offset = Vector2.new(screenPt.X - center.X, screenPt.Y - center.Y)
-				local currentPos = cam.CFrame.Position
-				local desired = CFrame.lookAt(currentPos, bestPart.Position)
-				cam.CFrame = cam.CFrame:Lerp(desired, smoothAlpha * 0.9)
+				local movedByMouse = false
 				pcall(function()
 					if type(mousemoverel) == "function" then
-						mousemoverel(offset.X * smoothAlpha * 0.65, offset.Y * smoothAlpha * 0.65)
+						mousemoverel(offset.X * math.clamp(CONFIG.AimSmoothness * 1.1, 0.15, 0.85), offset.Y * math.clamp(CONFIG.AimSmoothness * 1.1, 0.15, 0.85))
+						movedByMouse = true
 					end
 				end)
+				if not movedByMouse then
+					local currentPos = cam.CFrame.Position
+					local targetLook = CFrame.lookAt(currentPos, bestPart.Position)
+					cam.CFrame = cam.CFrame:Lerp(targetLook, alpha)
+				end
 			end
 		end
 	end
