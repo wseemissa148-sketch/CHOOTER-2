@@ -1,4 +1,4 @@
--- Waseem AEGIS Clean Team Detection + Smooth Head Aimbot + Magic Bullet + ESP
+-- Waseem AEGIS Rebuilt Detection + Startup Team Lock + Head Aimbot + Magic Bullet + ESP
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -31,9 +31,9 @@ end
 local UiParent = getUiParent()
 
 -- ==========================================
--- 1. قراءة اللعبة والماب
+-- 1. قراءة اللعبة والماب (مع دعم STRAFE FPS وكل المابات)
 -- ==========================================
-local function detectGameAndMapProfile()
+local function detectGameProfile()
 	local gameTitle = "Roblox Game"
 	pcall(function()
 		local info = MarketplaceService:GetProductInfoAsync(game.PlaceId)
@@ -59,21 +59,20 @@ local function detectGameAndMapProfile()
 
 	return {
 		Title = gameTitle,
-		MapType = isStrafeFps and "STRAFE FPS" or "Universal FPS",
 		IsStrafeFps = isStrafeFps,
 		Folders = #activeFolders > 0 and activeFolders or candidateFolders,
-		Smoothness = isStrafeFps and 0.16 or 0.14,
+		Smoothness = isStrafeFps and 0.18 or 0.15,
 	}
 end
 
-local Profile = detectGameAndMapProfile()
+local Profile = detectGameProfile()
 
 -- ==========================================
--- 2. الإعدادات والحالة
+-- 2. الإعدادات والحالة (بدون زر تجاهل الأصحاب)
 -- ==========================================
 local CONFIG = {
 	EntityFolders = Profile.Folders,
-	ScanInterval = 0.35,
+	ScanInterval = 0.25,
 	AimSmoothness = Profile.Smoothness,
 	AimMode = "CAMERA", -- "CAMERA" أو "MOUSE_DELTA"
 	MaxRayDistance = 4000,
@@ -89,7 +88,6 @@ local State = {
 	ShowESP = true,
 	EspModeIndex = 1,
 	ShowFOV = true,
-	EnemiesOnly = false, -- افتراضياً false حتى تشوف الكل بوضوح وتفعلها متى بدك
 	AimbotEnabled = true,
 	MagicBulletEnabled = true,
 	StrictWallCheck = true,
@@ -97,30 +95,9 @@ local State = {
 }
 
 -- ==========================================
--- 3. قراءة فريقي وفريق الخصم بدقة + فحص الرؤية
+-- 3. حسبة الفريق عند التشغيل + استبعاد الأصحاب تماماً
 -- ==========================================
-local function getRootPart(model)
-	if not model then return nil end
-	return model:FindFirstChild("HumanoidRootPart")
-		or model:FindFirstChild("UpperTorso")
-		or model:FindFirstChild("Torso")
-		or model.PrimaryPart
-		or model:FindFirstChildWhichIsA("BasePart")
-end
-
-local function getHeadPart(model)
-	if not model then return nil end
-	return model:FindFirstChild("Head")
-		or model:FindFirstChild("head")
-		or model:FindFirstChild("FakeHead")
-		or model:FindFirstChild("HeadHitbox")
-		or getRootPart(model)
-end
-
-local function getHumanoid(model)
-	if not model then return nil end
-	return model:FindFirstChildOfClass("Humanoid")
-end
+local TEAM_KEYS = { "Team", "Squad", "Faction", "Side", "Alliance", "TeamName", "TeamColor" }
 
 local function normalizeTeamValue(val)
 	if val == nil then return nil end
@@ -140,9 +117,7 @@ local function normalizeTeamValue(val)
 	return s
 end
 
-local TEAM_KEYS = { "Team", "Squad", "Faction", "Side", "Alliance", "TeamName", "TeamColor" }
-
-local function getMyTeam()
+local function readCurrentMyTeam()
 	if LocalPlayer.Team then
 		return normalizeTeamValue(LocalPlayer.Team.Name)
 	end
@@ -167,6 +142,18 @@ local function getMyTeam()
 		end
 	end
 	return nil
+end
+
+-- تثبيت الفريق الذي بدأ به اللاعب وقت تشغيل السكربت، وتحديثه فقط إذا تغير لاحقاً
+local StartupTeam = readCurrentMyTeam()
+
+local function getActiveMyTeam()
+	local current = readCurrentMyTeam()
+	if current then
+		StartupTeam = current
+		return current
+	end
+	return StartupTeam
 end
 
 local function getTargetTeam(model)
@@ -201,7 +188,7 @@ local function getTargetTeam(model)
 		if parent and parent ~= workspace then
 			local pName = string.lower(parent.Name)
 			if string.find(pName, "ally", 1, true) or string.find(pName, "friend", 1, true) or string.find(pName, "mate", 1, true) then
-				return "__ALLY_CONTAINER__"
+				return "__ALLY__"
 			end
 		end
 	end
@@ -216,11 +203,11 @@ local function isTeammate(model)
 	end
 
 	local targetTeam = getTargetTeam(model)
-	if targetTeam == "__ALLY_CONTAINER__" then
+	if targetTeam == "__ALLY__" then
 		return true
 	end
 
-	local myTeam = getMyTeam()
+	local myTeam = getActiveMyTeam()
 	if myTeam and targetTeam then
 		return myTeam == targetTeam
 	end
@@ -228,8 +215,37 @@ local function isTeammate(model)
 	return false
 end
 
-local function isValidEntityModel(model)
+-- ==========================================
+-- 4. أدوات الكيانات وفحص الرؤية
+-- ==========================================
+local function getRootPart(model)
+	if not model then return nil end
+	return model:FindFirstChild("HumanoidRootPart")
+		or model:FindFirstChild("UpperTorso")
+		or model:FindFirstChild("Torso")
+		or model.PrimaryPart
+		or model:FindFirstChildWhichIsA("BasePart")
+end
+
+local function getHeadPart(model)
+	if not model then return nil end
+	return model:FindFirstChild("Head")
+		or model:FindFirstChild("head")
+		or model:FindFirstChild("FakeHead")
+		or model:FindFirstChild("HeadHitbox")
+		or getRootPart(model)
+end
+
+local function getHumanoid(model)
+	if not model then return nil end
+	return model:FindFirstChildOfClass("Humanoid")
+end
+
+local function isValidEnemyModel(model)
 	if not model or not model:IsA("Model") or model == LocalPlayer.Character then
+		return false
+	end
+	if isTeammate(model) then
 		return false
 	end
 
@@ -247,7 +263,6 @@ local function isValidEntityModel(model)
 	return (head ~= nil) and (root ~= nil)
 end
 
--- فحص الرؤية مع تجاهل الأجزاء غير الصلبة أو شبه الشفافة
 local function isPartVisible(targetPart, targetModel)
 	local cam = workspace.CurrentCamera
 	if not cam or not targetPart then
@@ -300,17 +315,17 @@ local function isPartVisible(targetPart, targetModel)
 end
 
 -- ==========================================
--- 4. واجهة المستخدم + إخفاء/إظهار + سلايدرات
+-- 5. واجهة المستخدم + إخفاء/إظهار + سلايدرات
 -- ==========================================
 pcall(function()
-	local oldGui = UiParent:FindFirstChild("WaseemAegisCleanGui")
+	local oldGui = UiParent:FindFirstChild("WaseemAegisRebuiltGui")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "WaseemAegisCleanGui"
+ScreenGui.Name = "WaseemAegisRebuiltGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -357,8 +372,8 @@ rStroke.Thickness = 1.2
 
 local MenuFrame = Instance.new("Frame")
 MenuFrame.Name = "MenuFrame"
-MenuFrame.Size = UDim2.fromOffset(345, 540)
-MenuFrame.Position = UDim2.fromOffset(36, 75)
+MenuFrame.Size = UDim2.fromOffset(345, 515)
+MenuFrame.Position = UDim2.fromOffset(36, 76)
 MenuFrame.BackgroundColor3 = Color3.fromRGB(14, 18, 27)
 MenuFrame.BorderSizePixel = 0
 MenuFrame.Active = true
@@ -391,7 +406,7 @@ local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Size = UDim2.new(1, -40, 1, 0)
 TitleLbl.Position = UDim2.new(0, 0, 0, 0)
 TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "AEGIS HEAD + MAGIC + ESP"
+TitleLbl.Text = "AEGIS ENEMIES ONLY + HEAD AIM"
 TitleLbl.TextColor3 = Color3.fromRGB(0, 235, 175)
 TitleLbl.Font = Enum.Font.GothamBold
 TitleLbl.TextSize = 13
@@ -550,9 +565,9 @@ local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order
 	end)
 end
 
-local MyTeamLbl = addLabel("فريقي: غير محدد (FFA/عام)", 2, Color3.fromRGB(165, 240, 210))
-local ScanCountLbl = addLabel("أعداء: 0 | أصحاب: 0", 3, Color3.fromRGB(255, 215, 90))
-local TargetStatusLbl = addLabel("الهدف المقفل: لا يوجد", 4, Color3.fromRGB(140, 215, 255))
+local TeamInfoLbl = addLabel("فريقك عند البدء: " .. (StartupTeam and string.upper(StartupTeam) or "عام / FFA"), 2, Color3.fromRGB(165, 240, 210))
+local ScanCountLbl = addLabel("أعداء مكتشفون: 0", 3, Color3.fromRGB(255, 215, 90))
+local TargetStatusLbl = addLabel("هدف الرأس المقفل: لا يوجد", 4, Color3.fromRGB(140, 215, 255))
 
 addToggle("Aimbot سلس على الرأس", State.AimbotEnabled, 5, function(v)
 	State.AimbotEnabled = v
@@ -570,17 +585,13 @@ addToggle("فحص الجدران (Wall Check)", State.StrictWallCheck, 8, functi
 	State.StrictWallCheck = v
 end)
 
-addToggle("تجاهل الأصحاب (عند وجود فريق)", State.EnemiesOnly, 9, function(v)
-	State.EnemiesOnly = v
-end)
-
 local AimModeBtn = Instance.new("TextButton")
 AimModeBtn.Size = UDim2.new(1, 0, 0, 28)
 AimModeBtn.BackgroundColor3 = Color3.fromRGB(34, 48, 76)
 AimModeBtn.TextColor3 = Color3.fromRGB(170, 238, 255)
 AimModeBtn.Font = Enum.Font.GothamBold
 AimModeBtn.TextSize = 11.5
-AimModeBtn.LayoutOrder = 10
+AimModeBtn.LayoutOrder = 9
 AimModeBtn.Parent = MenuFrame
 Instance.new("UICorner", AimModeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -605,7 +616,7 @@ ModeBtn.BackgroundColor3 = Color3.fromRGB(34, 46, 72)
 ModeBtn.TextColor3 = Color3.fromRGB(165, 235, 255)
 ModeBtn.Font = Enum.Font.GothamBold
 ModeBtn.TextSize = 11.5
-ModeBtn.LayoutOrder = 11
+ModeBtn.LayoutOrder = 10
 ModeBtn.Parent = MenuFrame
 Instance.new("UICorner", ModeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -628,17 +639,17 @@ ModeBtn.MouseButton1Click:Connect(function()
 	refreshModeBtn()
 end)
 
-addSlider("سلاسة Aimbot", 0.04, 0.50, CONFIG.AimSmoothness, true, 12, function(v)
+addSlider("سلاسة Aimbot", 0.04, 0.50, CONFIG.AimSmoothness, true, 11, function(v)
 	CONFIG.AimSmoothness = v
 end)
 
-addSlider("حجم دائرة FOV", 50, 450, State.FovRadius, false, 13, function(v)
+addSlider("حجم دائرة FOV", 50, 450, State.FovRadius, false, 12, function(v)
 	State.FovRadius = v
 	FovCircle.Size = UDim2.fromOffset(v * 2, v * 2)
 end)
 
 -- ==========================================
--- 5. نظام الكشف (ESP) السلس والواضح
+-- 6. حسبة الكشف (ESP) للأعداء فقط
 -- ==========================================
 local Entities = {}
 local LockedPart = nil
@@ -735,19 +746,19 @@ local function removeEntity(model)
 	Entities[model] = nil
 end
 
-local function collectAllEntities()
+local function collectEnemiesOnly()
 	local listModels = {}
 	local seen = {}
 
-	local function pushModel(m)
-		if m and not seen[m] and isValidEntityModel(m) then
+	local function pushEnemy(m)
+		if m and not seen[m] and isValidEnemyModel(m) then
 			seen[m] = true
 			table.insert(listModels, m)
 		end
 	end
 
 	for _, plr in ipairs(Players:GetPlayers()) do
-		pushModel(plr.Character)
+		pushEnemy(plr.Character)
 	end
 
 	for _, folderName in ipairs(CONFIG.EntityFolders) do
@@ -755,11 +766,11 @@ local function collectAllEntities()
 		if folder then
 			for _, child in ipairs(folder:GetChildren()) do
 				if child:IsA("Model") then
-					pushModel(child)
+					pushEnemy(child)
 				else
 					for _, sub in ipairs(child:GetChildren()) do
 						if sub:IsA("Model") then
-							pushModel(sub)
+							pushEnemy(sub)
 						end
 					end
 				end
@@ -769,7 +780,7 @@ local function collectAllEntities()
 
 	for _, child in ipairs(workspace:GetChildren()) do
 		if child:IsA("Model") then
-			pushModel(child)
+			pushEnemy(child)
 		end
 	end
 
@@ -780,7 +791,7 @@ local function getAimPart(model)
 	return getHeadPart(model)
 end
 
-local function renderEntityEsp(rec, isLocked, visibleOnScreen)
+local function renderEnemyEsp(rec, isLocked, visibleOnScreen)
 	local ui = rec.ui
 	local model = rec.model
 	local root = getRootPart(model)
@@ -788,14 +799,12 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 	local hum = getHumanoid(model)
 	local cam = workspace.CurrentCamera
 
-	if not root or not cam or not isValidEntityModel(model) then
+	if not root or not cam or not isValidEnemyModel(model) then
 		removeEntity(model)
 		return
 	end
 
-	local isFriend = rec.friend
-	local show = State.ShowESP and visibleOnScreen and ((not State.EnemiesOnly) or (not isFriend))
-	if not show then
+	if not State.ShowESP or not visibleOnScreen then
 		ui.rootFrame.Visible = false
 		ui.headDot.Visible = false
 		return
@@ -818,9 +827,7 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 	local centerX = (topScreen.X + botScreen.X) * 0.5
 	local topY = math.min(topScreen.Y, botScreen.Y)
 
-	local col = isLocked and Color3.fromRGB(0, 255, 255)
-		or (isFriend and Color3.fromRGB(55, 235, 120) or Color3.fromRGB(255, 65, 100))
-
+	local col = isLocked and Color3.fromRGB(0, 255, 255) or Color3.fromRGB(255, 65, 100)
 	local mode = ESP_MODES[State.EspModeIndex]
 
 	if mode == "HEAD_ONLY" then
@@ -845,9 +852,8 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 		end
 
 		local distStuds = math.floor((cam.CFrame.Position - root.Position).Magnitude)
-		local roleTag = isFriend and "[ALLY] " or ""
-		local lockTag = isLocked and " [LOCK]" or ""
-		local labelText = string.format("%s%s • %dm%s", roleTag, model.Name, distStuds, lockTag)
+		local lockTag = isLocked and " [HEAD LOCK]" or ""
+		local labelText = string.format("%s • %dm%s", model.Name, distStuds, lockTag)
 		ui.nameLbl.Text = labelText
 		ui.nameLbl.TextColor3 = col
 		ui.badge.Size = UDim2.fromOffset(math.clamp(#labelText * 7.5 + 16, 75, 220), 18)
@@ -868,7 +874,7 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 end
 
 -- ==========================================
--- 6. Magic Bullet على الرأس (للأعداء المكشوفين فقط)
+-- 7. Magic Bullet على الرأس (للأعداء المكشوفين فقط)
 -- ==========================================
 local MagicBullet = {}
 
@@ -876,11 +882,9 @@ function MagicBullet.GetTargetPart()
 	if not State.MagicBulletEnabled then
 		return nil
 	end
-	if LockedPart and LockedPart.Parent and LockedModel and isValidEntityModel(LockedModel) then
-		if not (State.EnemiesOnly and isTeammate(LockedModel)) then
-			if isPartVisible(LockedPart, LockedModel) then
-				return LockedPart
-			end
+	if LockedPart and LockedPart.Parent and LockedModel and isValidEnemyModel(LockedModel) then
+		if isPartVisible(LockedPart, LockedModel) then
+			return LockedPart
 		end
 	end
 	return nil
@@ -957,37 +961,24 @@ pcall(function()
 end)
 
 -- ==========================================
--- 7. فحص دوري + Head Aimbot سلس
+-- 8. تحديث الأعداء + Head Aimbot سلس على كل الأعداء
 -- ==========================================
 task.spawn(function()
 	while true do
 		task.wait(CONFIG.ScanInterval)
-		local myTeam = getMyTeam()
-		MyTeamLbl.Text = "فريقي: " .. (myTeam and string.upper(myTeam) or "عام / FFA")
+		local activeTeam = getActiveMyTeam()
+		TeamInfoLbl.Text = "فريقك عند البدء: " .. (activeTeam and string.upper(activeTeam) or "عام / FFA")
 
-		local found = collectAllEntities()
+		local enemies = collectEnemiesOnly()
 		local activeSet = {}
-		local enemyCount = 0
-		local allyCount = 0
 
-		for _, model in ipairs(found) do
+		for _, model in ipairs(enemies) do
 			activeSet[model] = true
-			local friend = isTeammate(model)
-			if friend then
-				allyCount += 1
-			else
-				enemyCount += 1
-			end
-
-			local existing = Entities[model]
-			if not existing then
+			if not Entities[model] then
 				Entities[model] = {
 					model = model,
-					friend = friend,
 					ui = createEspWidget(model),
 				}
-			else
-				existing.friend = friend
 			end
 		end
 
@@ -997,11 +988,11 @@ task.spawn(function()
 			end
 		end
 
-		ScanCountLbl.Text = string.format("أعداء: %d | أصحاب: %d", enemyCount, allyCount)
+		ScanCountLbl.Text = string.format("أعداء مكتشفون: %d", #enemies)
 	end
 end)
 
-RunService:BindToRenderStep("WaseemAegisCleanLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("WaseemAegisRebuiltLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
@@ -1017,14 +1008,13 @@ RunService:BindToRenderStep("WaseemAegisCleanLoop", Enum.RenderPriority.Camera.V
 	local bestModel = nil
 
 	for model, rec in pairs(Entities) do
-		local canLock = (not State.EnemiesOnly) or (not rec.friend)
 		local part = getAimPart(model)
 		local onScreen = false
 
 		if part then
 			local screenPt, vis = cam:WorldToViewportPoint(part.Position)
 			onScreen = vis and (screenPt.Z > 0)
-			if canLock and onScreen then
+			if onScreen then
 				local d = (Vector2.new(screenPt.X, screenPt.Y) - center).Magnitude
 				if d <= bestDist and isPartVisible(part, model) then
 					bestDist = d
@@ -1034,25 +1024,25 @@ RunService:BindToRenderStep("WaseemAegisCleanLoop", Enum.RenderPriority.Camera.V
 			end
 		end
 
-		renderEntityEsp(rec, false, onScreen)
+		renderEnemyEsp(rec, false, onScreen)
 	end
 
 	LockedPart = bestPart
 	LockedModel = bestModel
 
 	if bestModel and Entities[bestModel] then
-		renderEntityEsp(Entities[bestModel], true, true)
-		TargetStatusLbl.Text = "الهدف المقفل: " .. bestModel.Name
+		renderEnemyEsp(Entities[bestModel], true, true)
+		TargetStatusLbl.Text = "هدف الرأس المقفل: " .. bestModel.Name
 	else
-		TargetStatusLbl.Text = "الهدف المقفل: لا يوجد"
+		TargetStatusLbl.Text = "هدف الرأس المقفل: لا يوجد"
 	end
 
 	local aimActive = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 		or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
 
 	if State.AimbotEnabled and bestPart and aimActive then
-		local smoothAlpha = 1 - math.exp(-15 * CONFIG.AimSmoothness * clampedDt * 60)
-		smoothAlpha = math.clamp(smoothAlpha, 0.03, 0.65)
+		local smoothAlpha = 1 - math.exp(-16 * CONFIG.AimSmoothness * clampedDt * 60)
+		smoothAlpha = math.clamp(smoothAlpha, 0.04, 0.70)
 
 		if CONFIG.AimMode == "CAMERA" then
 			local currentPos = cam.CFrame.Position
