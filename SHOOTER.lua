@@ -1,9 +1,8 @@
--- Waseem AEGIS Direct Strong Head Aimbot + Magic Bullet (No ESP, No Name Picker, FOV + Wall Check, Teammates Excluded)
+-- Waseem AEGIS Universal Head Aimbot + Enemy/Bot Location ESP (No Magic Bullet, All Maps)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local MarketplaceService = game:GetService("MarketplaceService")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -31,68 +30,32 @@ end
 local UiParent = getUiParent()
 
 -- ==========================================
--- 1. قراءة بروفايل اللعبة
--- ==========================================
-local function detectGameProfile()
-	local gameTitle = "Roblox Game"
-	pcall(function()
-		local info = MarketplaceService:GetProductInfoAsync(game.PlaceId)
-		if info and info.Name then
-			gameTitle = tostring(info.Name)
-		end
-	end)
-
-	local upperTitle = string.upper(gameTitle)
-	local isStrafeFps = string.find(upperTitle, "STRAFE", 1, true) ~= nil
-
-	local candidateFolders = {
-		"Bots", "Enemies", "AI", "Dummies", "NPCs", "Monsters",
-		"Targets", "Characters", "Mob", "Units", "Zombies", "Bandits", "Spawned", "Bot"
-	}
-
-	local activeFolders = {}
-	for _, name in ipairs(candidateFolders) do
-		if workspace:FindFirstChild(name) then
-			table.insert(activeFolders, name)
-		end
-	end
-
-	return {
-		Title = gameTitle,
-		IsStrafeFps = isStrafeFps,
-		Folders = #activeFolders > 0 and activeFolders or candidateFolders,
-		Smoothness = isStrafeFps and 0.35 or 0.30,
-	}
-end
-
-local Profile = detectGameProfile()
-
--- ==========================================
--- 2. الإعدادات والحالة
+-- 1. الإعدادات والحالة (لكل المابات)
 -- ==========================================
 local AIM_MODES = { "CAMERA", "MOUSE_DELTA" }
 local aimModeIndex = 1
 
 local CONFIG = {
-	EntityFolders = Profile.Folders,
-	ScanInterval = 0.20,
-	AimSmoothness = Profile.Smoothness,
+	EntityFolders = {
+		"Bots", "Enemies", "AI", "Dummies", "NPCs", "Monsters",
+		"Targets", "Characters", "Mob", "Units", "Zombies", "Bandits", "Spawned", "Bot"
+	},
+	ScanInterval = 0.22,
+	AimSmoothness = 0.35,
 	AimMode = "CAMERA",
-	MaxRayDistance = 5000,
-	IsStrafeFps = Profile.IsStrafeFps,
 }
 
 local State = {
 	MenuVisible = true,
+	ShowESP = true,
 	ShowFOV = true,
 	AimbotEnabled = true,
-	MagicBulletEnabled = true,
 	WallCheckEnabled = true,
 	FovRadius = 190,
 }
 
 -- ==========================================
--- 3. فحص الفرق، الأعداء والبوتات، والرؤية داخل الـ FOV
+-- 2. فحص الفرق، الأعداء والبوتات، والرؤية
 -- ==========================================
 local TEAM_ATTR_KEYS = { "Team", "Squad", "Faction", "Side", "Alliance", "TeamName", "TeamColor" }
 
@@ -256,7 +219,6 @@ local function isValidEnemyTarget(model)
 	return (head ~= nil) or (root ~= nil)
 end
 
--- فحص الرؤية: يمنع الضرب أو القفل من وراء الجدران الصلبة
 local function isVisibleToPlayer(targetPart, targetModel)
 	local cam = workspace.CurrentCamera
 	if not cam or not targetPart or not targetModel then
@@ -309,21 +271,28 @@ local function isVisibleToPlayer(targetPart, targetModel)
 end
 
 -- ==========================================
--- 4. واجهة المستخدم (مباشرة وبسيطة بدون أسماء وبدون ESP)
+-- 3. واجهة المستخدم (Aimbot + كشف أماكن الأعداء/البوتات)
 -- ==========================================
 pcall(function()
-	local oldGui = UiParent:FindFirstChild("WaseemAegisDirectGui")
+	local oldGui = UiParent:FindFirstChild("WaseemAegisUniversalGui")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "WaseemAegisDirectGui"
+ScreenGui.Name = "WaseemAegisUniversalGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = UiParent
+
+local EspLayer = Instance.new("Frame")
+EspLayer.Name = "EspLayer"
+EspLayer.Size = UDim2.fromScale(1, 1)
+EspLayer.BackgroundTransparency = 1
+EspLayer.ZIndex = 2
+EspLayer.Parent = ScreenGui
 
 local FovCircle = Instance.new("Frame")
 FovCircle.Name = "FovCircle"
@@ -362,8 +331,8 @@ rStroke.Thickness = 1.2
 
 local MenuFrame = Instance.new("Frame")
 MenuFrame.Name = "MenuFrame"
-MenuFrame.Size = UDim2.fromOffset(340, 385)
-MenuFrame.Position = UDim2.fromOffset(36, 80)
+MenuFrame.Size = UDim2.fromOffset(345, 415)
+MenuFrame.Position = UDim2.fromOffset(36, 72)
 MenuFrame.BackgroundColor3 = Color3.fromRGB(14, 18, 27)
 MenuFrame.BorderSizePixel = 0
 MenuFrame.Active = true
@@ -397,7 +366,7 @@ local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Size = UDim2.new(1, -40, 1, 0)
 TitleLbl.Position = UDim2.new(0, 0, 0, 0)
 TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "AEGIS HEAD AIM + MAGIC"
+TitleLbl.Text = "AEGIS UNIVERSAL AIM + ESP"
 TitleLbl.TextColor3 = Color3.fromRGB(0, 235, 175)
 TitleLbl.Font = Enum.Font.GothamBold
 TitleLbl.TextSize = 12.5
@@ -445,7 +414,7 @@ end
 
 local function addToggle(name, initial, order, cb)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 29)
+	b.Size = UDim2.new(1, 0, 0, 28)
 	b.Font = Enum.Font.GothamSemibold
 	b.TextSize = 11.8
 	b.LayoutOrder = order
@@ -470,7 +439,7 @@ end
 
 local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order, onChanged)
 	local holder = Instance.new("Frame")
-	holder.Size = UDim2.new(1, 0, 0, 40)
+	holder.Size = UDim2.new(1, 0, 0, 39)
 	holder.BackgroundColor3 = Color3.fromRGB(23, 29, 42)
 	holder.LayoutOrder = order
 	holder.Parent = MenuFrame
@@ -496,7 +465,7 @@ local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order
 
 	local track = Instance.new("Frame")
 	track.Size = UDim2.new(1, -20, 0, 6)
-	track.Position = UDim2.fromOffset(10, 25)
+	track.Position = UDim2.fromOffset(10, 24)
 	track.BackgroundColor3 = Color3.fromRGB(48, 58, 80)
 	track.Parent = holder
 	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
@@ -563,11 +532,15 @@ addToggle("Aimbot على الرأس (داخل FOV)", State.AimbotEnabled, 4, fun
 	State.AimbotEnabled = v
 end)
 
-addToggle("Magic Bullet على الرأس (مكشوف فقط)", State.MagicBulletEnabled, 5, function(v)
-	State.MagicBulletEnabled = v
+addToggle("كشف أماكن الأعداء والبوتات (ESP)", State.ShowESP, 5, function(v)
+	State.ShowESP = v
 end)
 
-addToggle("إظهار دائرة FOV", State.ShowFOV, 6, function(v)
+addToggle("فحص الجدران (منع وراء الحيطان)", State.WallCheckEnabled, 6, function(v)
+	State.WallCheckEnabled = v
+end)
+
+addToggle("إظهار دائرة FOV", State.ShowFOV, 7, function(v)
 	State.ShowFOV = v
 end)
 
@@ -577,7 +550,7 @@ AimModeBtn.BackgroundColor3 = Color3.fromRGB(34, 48, 76)
 AimModeBtn.TextColor3 = Color3.fromRGB(170, 238, 255)
 AimModeBtn.Font = Enum.Font.GothamBold
 AimModeBtn.TextSize = 11.5
-AimModeBtn.LayoutOrder = 7
+AimModeBtn.LayoutOrder = 8
 AimModeBtn.Parent = MenuFrame
 Instance.new("UICorner", AimModeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -596,21 +569,73 @@ AimModeBtn.MouseButton1Click:Connect(function()
 	refreshAimModeBtn()
 end)
 
-addSlider("قوة Aimbot", 0.10, 0.90, CONFIG.AimSmoothness, true, 8, function(v)
+addSlider("قوة Aimbot", 0.10, 0.90, CONFIG.AimSmoothness, true, 9, function(v)
 	CONFIG.AimSmoothness = v
 end)
 
-addSlider("حجم دائرة FOV", 40, 420, State.FovRadius, false, 9, function(v)
+addSlider("حجم دائرة FOV", 40, 420, State.FovRadius, false, 10, function(v)
 	State.FovRadius = v
 	FovCircle.Size = UDim2.fromOffset(v * 2, v * 2)
 end)
 
 -- ==========================================
--- 5. فحص الأعداء والبوتات (بدون أصحاب)
+-- 4. كشف أماكن الأعداء والبوتات (ESP)
 -- ==========================================
-local ActiveEnemyModels = {}
-local LockedPart = nil
-local LockedModel = nil
+local Entities = {}
+
+local function createEspWidget(model)
+	local rootFrame = Instance.new("Frame")
+	rootFrame.Name = "LocationEspItem"
+	rootFrame.BackgroundTransparency = 1
+	rootFrame.Visible = false
+	rootFrame.ZIndex = 2
+	rootFrame.Parent = EspLayer
+
+	local box = Instance.new("Frame")
+	box.Name = "Box"
+	box.Size = UDim2.fromScale(1, 1)
+	box.BackgroundColor3 = Color3.fromRGB(255, 65, 100)
+	box.BackgroundTransparency = 0.94
+	box.ZIndex = 2
+	box.Parent = rootFrame
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 4)
+
+	local stroke = Instance.new("UIStroke", box)
+	stroke.Thickness = 1.4
+	stroke.Color = Color3.fromRGB(255, 65, 100)
+
+	local infoLbl = Instance.new("TextLabel")
+	infoLbl.Name = "InfoLbl"
+	infoLbl.Size = UDim2.new(1.8, 0, 0, 17)
+	infoLbl.AnchorPoint = Vector2.new(0.5, 1)
+	infoLbl.Position = UDim2.new(0.5, 0, 0, -2)
+	infoLbl.BackgroundTransparency = 1
+	infoLbl.Font = Enum.Font.GothamBold
+	infoLbl.TextSize = 11
+	infoLbl.TextStrokeTransparency = 0.25
+	infoLbl.TextColor3 = Color3.fromRGB(255, 240, 245)
+	infoLbl.Text = model.Name
+	infoLbl.ZIndex = 3
+	infoLbl.Parent = rootFrame
+
+	return {
+		rootFrame = rootFrame,
+		box = box,
+		stroke = stroke,
+		infoLbl = infoLbl,
+	}
+end
+
+local function removeEntity(model)
+	local rec = Entities[model]
+	if not rec then
+		return
+	end
+	if rec.ui and rec.ui.rootFrame then
+		rec.ui.rootFrame:Destroy()
+	end
+	Entities[model] = nil
+end
 
 local function collectEnemies()
 	local listModels = {}
@@ -652,119 +677,85 @@ local function collectEnemies()
 		end
 	end
 
-	ActiveEnemyModels = listModels
 	return listModels
 end
 
--- ==========================================
--- 6. Magic Bullet على الرأس (للأعداء المكشوفين داخل الـ FOV فقط)
--- ==========================================
-local MagicBullet = {}
+local function renderLocationEsp(rec, isLocked)
+	local ui = rec.ui
+	local model = rec.model
+	local root = getRootPart(model)
+	local head = getHeadPart(model)
+	local cam = workspace.CurrentCamera
 
-function MagicBullet.GetTargetPart()
-	if not State.MagicBulletEnabled then
-		return nil
+	if not root or not cam or not isValidEnemyTarget(model) then
+		removeEntity(model)
+		return
 	end
-	if LockedPart and LockedPart.Parent and LockedModel and isValidEnemyTarget(LockedModel) then
-		local cam = workspace.CurrentCamera
-		if cam then
-			local screenPt, vis = cam:WorldToViewportPoint(LockedPart.Position)
-			if vis and screenPt.Z > 0 then
-				local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
-				local distFromCenter = (Vector2.new(screenPt.X, screenPt.Y) - center).Magnitude
-				if distFromCenter <= State.FovRadius and isVisibleToPlayer(LockedPart, LockedModel) then
-					return LockedPart
-				end
-			end
-		end
+
+	if not State.ShowESP then
+		ui.rootFrame.Visible = false
+		return
 	end
-	return nil
+
+	local topPos = (head and head.Position or root.Position) + Vector3.new(0, 0.9, 0)
+	local bottomPos = root.Position - Vector3.new(0, 2.9, 0)
+
+	local topScreen, topVis = cam:WorldToViewportPoint(topPos)
+	local botScreen, botVis = cam:WorldToViewportPoint(bottomPos)
+
+	if not topVis and not botVis then
+		ui.rootFrame.Visible = false
+		return
+	end
+
+	local height = math.max(math.abs(botScreen.Y - topScreen.Y), 16)
+	local width = math.clamp(height * 0.56, 14, 220)
+	local centerX = (topScreen.X + botScreen.X) * 0.5
+	local topY = math.min(topScreen.Y, botScreen.Y)
+
+	local col = isLocked and Color3.fromRGB(0, 255, 255) or Color3.fromRGB(255, 65, 100)
+	local distStuds = math.floor((cam.CFrame.Position - root.Position).Magnitude)
+
+	ui.rootFrame.Visible = true
+	ui.rootFrame.Position = UDim2.fromOffset(centerX - width * 0.5, topY)
+	ui.rootFrame.Size = UDim2.fromOffset(width, height)
+	ui.stroke.Color = col
+	ui.stroke.Thickness = isLocked and 1.8 or 1.35
+	ui.box.BackgroundColor3 = col
+	ui.infoLbl.Text = string.format("%s • %dm", model.Name, distStuds)
+	ui.infoLbl.TextColor3 = col
 end
 
-pcall(function()
-	local g = (typeof(getgenv) == "function" and getgenv()) or _G
-	g.WaseemMagicBullet = MagicBullet
-end)
-
-pcall(function()
-	if type(getrawmetatable) == "function" and type(setreadonly) == "function" and type(getnamecallmethod) == "function" then
-		local mt = getrawmetatable(game)
-		if mt then
-			setreadonly(mt, false)
-			local oldNamecall = mt.__namecall
-			local newcc = (type(newcclosure) == "function" and newcclosure) or function(f) return f end
-
-			mt.__namecall = newcc(function(self, ...)
-				local method = getnamecallmethod()
-				if State.MagicBulletEnabled then
-					local part = MagicBullet.GetTargetPart()
-					if part then
-						if self == workspace then
-							if method == "Raycast" then
-								local args = { ... }
-								local origin = args[1]
-								local direction = args[2]
-								local params = args[3]
-								if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
-									local mag = math.max(direction.Magnitude, CONFIG.MaxRayDistance)
-									local newDir = (part.Position - origin).Unit * mag
-									return oldNamecall(self, origin, newDir, params)
-								end
-							elseif method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" then
-								local args = { ... }
-								local ray = args[1]
-								if typeof(ray) == "Ray" then
-									local mag = math.max(ray.Direction.Magnitude, CONFIG.MaxRayDistance)
-									local newDir = (part.Position - ray.Origin).Unit * mag
-									args[1] = Ray.new(ray.Origin, newDir)
-									return oldNamecall(self, unpack(args))
-								end
-							end
-						elseif typeof(self) == "Instance" and (self:IsA("RemoteEvent") or self:IsA("UnreliableRemoteEvent")) and method == "FireServer" then
-							local args = { ... }
-							local changed = false
-							for i = 1, #args do
-								local arg = args[i]
-								if typeof(arg) == "Vector3" then
-									if arg.Magnitude <= 3.5 then
-										local cam = workspace.CurrentCamera
-										local origin = cam and cam.CFrame.Position or arg
-										args[i] = (part.Position - origin).Unit
-										changed = true
-									elseif (arg - part.Position).Magnitude > 1.0 and (arg - part.Position).Magnitude < 600 then
-										args[i] = part.Position
-										changed = true
-									end
-								end
-							end
-							if changed then
-								return oldNamecall(self, unpack(args))
-							end
-						end
-					end
-				end
-				return oldNamecall(self, ...)
-			end)
-
-			setreadonly(mt, true)
-		end
-	end
-end)
-
 -- ==========================================
--- 7. فحص دوري + Head Aimbot مباشر وشغّال
+-- 5. فحص دوري + Head Aimbot لكل المابات
 -- ==========================================
 task.spawn(function()
-	local enemies = collectEnemies()
-	ScanCountLbl.Text = string.format("أعداء وبوتات متاحون: %d", #enemies)
 	while true do
-		task.wait(CONFIG.ScanInterval)
-		enemies = collectEnemies()
+		local enemies = collectEnemies()
+		local activeSet = {}
+
+		for _, model in ipairs(enemies) do
+			activeSet[model] = true
+			if not Entities[model] then
+				Entities[model] = {
+					model = model,
+					ui = createEspWidget(model),
+				}
+			end
+		end
+
+		for m in pairs(Entities) do
+			if not activeSet[m] then
+				removeEntity(m)
+			end
+		end
+
 		ScanCountLbl.Text = string.format("أعداء وبوتات متاحون: %d", #enemies)
+		task.wait(CONFIG.ScanInterval)
 	end
 end)
 
-RunService:BindToRenderStep("WaseemAegisDirectAimLoop", Enum.RenderPriority.Camera.Value + 2, function(dt)
+RunService:BindToRenderStep("WaseemAegisUniversalLoop", Enum.RenderPriority.Camera.Value + 2, function(dt)
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
@@ -779,27 +770,24 @@ RunService:BindToRenderStep("WaseemAegisDirectAimLoop", Enum.RenderPriority.Came
 	local bestPart = nil
 	local bestModel = nil
 
-	for _, model in ipairs(ActiveEnemyModels) do
-		if isValidEnemyTarget(model) then
-			local head = getHeadPart(model)
-			if head then
-				local screenPt, vis = cam:WorldToViewportPoint(head.Position)
-				if vis and screenPt.Z > 0 then
-					local screenDist = (Vector2.new(screenPt.X, screenPt.Y) - center).Magnitude
-					if screenDist <= bestDist and isVisibleToPlayer(head, model) then
-						bestDist = screenDist
-						bestPart = head
-						bestModel = model
-					end
+	for model, rec in pairs(Entities) do
+		local head = getHeadPart(model)
+		if head then
+			local screenPt, vis = cam:WorldToViewportPoint(head.Position)
+			if vis and screenPt.Z > 0 then
+				local screenDist = (Vector2.new(screenPt.X, screenPt.Y) - center).Magnitude
+				if screenDist <= bestDist and isVisibleToPlayer(head, model) then
+					bestDist = screenDist
+					bestPart = head
+					bestModel = model
 				end
 			end
 		end
+		renderLocationEsp(rec, false)
 	end
 
-	LockedPart = bestPart
-	LockedModel = bestModel
-
-	if bestModel then
+	if bestModel and Entities[bestModel] then
+		renderLocationEsp(Entities[bestModel], true)
 		TargetStatusLbl.Text = "الهدف المقفل: " .. bestModel.Name
 	else
 		TargetStatusLbl.Text = "الهدف المقفل: لا يوجد"
