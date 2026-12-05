@@ -1,4 +1,4 @@
--- Waseem AEGIS Universal Head Aimbot + Magic Bullet + ESP (Real Players & Bots - All Maps)
+-- Waseem AEGIS Universal + STRAFE FPS Profile (Head Aimbot + Magic Bullet + Clean ESP)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -31,7 +31,7 @@ end
 local UiParent = getUiParent()
 
 -- ==========================================
--- 1. قراءة اللعبة والماب وتحديد سلوك Aimbot
+-- 1. قراءة اللعبة والماب (مع بروفايل خاص لـ STRAFE FPS)
 -- ==========================================
 local function detectGameAndMapProfile()
 	local gameTitle = "Roblox Game"
@@ -41,6 +41,11 @@ local function detectGameAndMapProfile()
 			gameTitle = tostring(info.Name)
 		end
 	end)
+
+	local upperTitle = string.upper(gameTitle)
+	local isStrafeFps = string.find(upperTitle, "STRAFE", 1, true) ~= nil
+		or tostring(game.PlaceId) == "109020905733214"
+		or tostring(game.PlaceId) == "140651474416458"
 
 	local foundFolders = {}
 	local candidateFolderNames = {
@@ -55,28 +60,21 @@ local function detectGameAndMapProfile()
 		end
 	end
 
-	local hasTeams = false
-	pcall(function()
-		local teamsService = game:GetService("Teams")
-		if #teamsService:GetTeams() > 0 then
-			hasTeams = true
-		end
-	end)
-
 	local mapType = "Players + Bots / Universal"
-	local suggestedSmoothness = 0.16
+	local suggestedSmoothness = 0.17
 	local suggestedAimMode = "CAMERA"
 
-	if #foundFolders > 0 then
+	if isStrafeFps then
+		mapType = "STRAFE FPS (Fast Movement Arena)"
+		suggestedSmoothness = 0.24
+		suggestedAimMode = "CAMERA"
+	elseif #foundFolders > 0 then
 		mapType = "Bots & Entities Map"
 		suggestedSmoothness = 0.18
-	elseif hasTeams then
-		mapType = "Team Combat Map"
-		suggestedSmoothness = 0.15
 	end
 
 	local cam = workspace.CurrentCamera
-	if cam and cam.CameraType == Enum.CameraType.Scriptable then
+	if cam and cam.CameraType == Enum.CameraType.Scriptable and not isStrafeFps then
 		suggestedAimMode = "MOUSE_DELTA"
 		suggestedSmoothness = 0.22
 	end
@@ -84,6 +82,7 @@ local function detectGameAndMapProfile()
 	return {
 		Title = gameTitle,
 		MapType = mapType,
+		IsStrafeFps = isStrafeFps,
 		Folders = #foundFolders > 0 and foundFolders or candidateFolderNames,
 		Smoothness = suggestedSmoothness,
 		AimMode = suggestedAimMode,
@@ -97,10 +96,11 @@ local Profile = detectGameAndMapProfile()
 -- ==========================================
 local CONFIG = {
 	EntityFolders = Profile.Folders,
-	ScanInterval = 0.25,
+	ScanInterval = Profile.IsStrafeFps and 0.15 or 0.25,
 	AimSmoothness = Profile.Smoothness,
-	AimMode = Profile.AimMode, -- "CAMERA" أو "MOUSE_DELTA"
+	AimMode = Profile.AimMode,
 	MaxRayDistance = 3500,
+	IsStrafeFps = Profile.IsStrafeFps,
 }
 
 local ESP_MODES = { "TACTICAL", "CLEAN", "HEAD_ONLY" }
@@ -116,11 +116,11 @@ local State = {
 	AimbotEnabled = true,
 	MagicBulletEnabled = true,
 	AimHeadOnly = true,
-	FovRadius = 175,
+	FovRadius = Profile.IsStrafeFps and 195 or 175,
 }
 
 -- ==========================================
--- 3. أدوات الكيانات (لاعبين + بوتات) وفحص الرؤية
+-- 3. أدوات الكيانات وفحص الرؤية (Visibility Check)
 -- ==========================================
 local function getRootPart(model)
 	if not model then return nil end
@@ -189,7 +189,6 @@ local function isValidEntityModel(model)
 		return root ~= nil or head ~= nil
 	end
 
-	-- دعم البوتات أو الكيانات التي لا تملك Humanoid تقليدي لكنها تملك رأس وجسم
 	if head and root then
 		return true
 	end
@@ -197,7 +196,7 @@ local function isValidEntityModel(model)
 	return false
 end
 
--- فحص الرؤية: يرفض الأهداف التي تقع خلف جدار أو كفر
+-- فحص الرؤية الصارم: يرفض أي هدف خلف جدار أو كفر
 local function isPartVisible(targetPart, targetModel)
 	local cam = workspace.CurrentCamera
 	if not cam or not targetPart then
@@ -240,14 +239,14 @@ end
 -- 4. واجهة المستخدم + إخفاء/إظهار + سلايدرات
 -- ==========================================
 pcall(function()
-	local oldGui = UiParent:FindFirstChild("WaseemAegisPlayersBotsGui")
+	local oldGui = UiParent:FindFirstChild("WaseemAegisStrafeGui")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "WaseemAegisPlayersBotsGui"
+ScreenGui.Name = "WaseemAegisStrafeGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -328,7 +327,7 @@ local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Size = UDim2.new(1, -40, 1, 0)
 TitleLbl.Position = UDim2.new(0, 0, 0, 0)
 TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "AEGIS PLAYERS & BOTS"
+TitleLbl.Text = "AEGIS STRAFE + UNIVERSAL"
 TitleLbl.TextColor3 = Color3.fromRGB(0, 235, 175)
 TitleLbl.Font = Enum.Font.GothamBold
 TitleLbl.TextSize = 13.5
@@ -488,8 +487,8 @@ local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order
 end
 
 addLabel("اللعبة: " .. Profile.Title, 2, Color3.fromRGB(165, 240, 210))
-addLabel("الماب: " .. Profile.MapType, 3, Color3.fromRGB(160, 210, 255))
-local ScanCountLbl = addLabel("المكتشف: 0", 4, Color3.fromRGB(255, 215, 90))
+addLabel("الوضع: " .. Profile.MapType, 3, Color3.fromRGB(160, 210, 255))
+local ScanCountLbl = addLabel("لاعبين: 0 | بوتات: 0", 4, Color3.fromRGB(255, 215, 90))
 local TargetStatusLbl = addLabel("رأس مكشوف داخل FOV: لا يوجد", 5, Color3.fromRGB(140, 215, 255))
 
 addToggle("Aimbot على الرأس (Head)", State.AimbotEnabled, 6, function(v)
@@ -562,7 +561,7 @@ ModeBtn.MouseButton1Click:Connect(function()
 	refreshModeBtn()
 end)
 
-addSlider("نعومة Aimbot", 0.05, 0.50, CONFIG.AimSmoothness, true, 12, function(v)
+addSlider("نعومة Aimbot", 0.05, 0.55, CONFIG.AimSmoothness, true, 12, function(v)
 	CONFIG.AimSmoothness = v
 end)
 
@@ -687,12 +686,10 @@ local function collectAllEntities()
 		end
 	end
 
-	-- 1) اللاعبون الحقيقيون
 	for _, plr in ipairs(Players:GetPlayers()) do
 		pushModel(plr.Character, true)
 	end
 
-	-- 2) مجلدات البوتات والكيانات (والأبناء الفرعية فيها)
 	for _, folderName in ipairs(CONFIG.EntityFolders) do
 		local folder = workspace:FindFirstChild(folderName)
 		if folder then
@@ -704,7 +701,6 @@ local function collectAllEntities()
 		end
 	end
 
-	-- 3) أي Model مباشر تحت workspace يحتوي على Humanoid أو جسم/رأس
 	for _, child in ipairs(workspace:GetChildren()) do
 		if child:IsA("Model") and not seen[child] then
 			pushModel(child, false)
@@ -805,7 +801,7 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 end
 
 -- ==========================================
--- 6. Magic Bullet على الرأس (لاعبين وبوتات مكشوفين داخل FOV)
+-- 6. Magic Bullet على الرأس (للأهداف المكشوفة داخل FOV)
 -- ==========================================
 local MagicBullet = {}
 
@@ -905,7 +901,7 @@ pcall(function()
 end)
 
 -- ==========================================
--- 7. فحص دوري + Head Aimbot سلس (لاعبين وبوتات)
+-- 7. فحص دوري + Head Aimbot سلس (STRAFE FPS + كل الألعاب)
 -- ==========================================
 task.spawn(function()
 	while true do
@@ -945,7 +941,7 @@ task.spawn(function()
 	end
 end)
 
-RunService:BindToRenderStep("WaseemAegisPlayersBotsLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("WaseemAegisStrafeLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
@@ -995,8 +991,9 @@ RunService:BindToRenderStep("WaseemAegisPlayersBotsLoop", Enum.RenderPriority.Ca
 		or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
 
 	if State.AimbotEnabled and bestPart and aimActive then
-		local step = 1 - math.exp(-14 * CONFIG.AimSmoothness * math.clamp(dt or (1 / 60), 0.001, 0.05))
-		step = math.clamp(step, 0.02, 0.85)
+		local speedFactor = CONFIG.IsStrafeFps and 18 or 14
+		local step = 1 - math.exp(-speedFactor * CONFIG.AimSmoothness * math.clamp(dt or (1 / 60), 0.001, 0.05))
+		step = math.clamp(step, 0.03, 0.90)
 
 		if CONFIG.AimMode == "CAMERA" then
 			local currentPos = cam.CFrame.Position
