@@ -1,9 +1,10 @@
--- Waseem AEGIS Fixed Teams + Smooth Universal + STRAFE FPS (Head Aimbot + Magic Bullet + ESP)
+-- Waseem AEGIS Leaderboard/Tab Team Reader + Smooth Head Aimbot + Magic Bullet + ESP
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local MarketplaceService = game:GetService("MarketplaceService")
+local TeamsService = game:GetService("Teams")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -62,7 +63,7 @@ local function detectGameAndMapProfile()
 		MapType = isStrafeFps and "STRAFE FPS" or "Universal FPS",
 		IsStrafeFps = isStrafeFps,
 		Folders = #activeFolders > 0 and activeFolders or candidateFolders,
-		Smoothness = isStrafeFps and 0.18 or 0.15,
+		Smoothness = isStrafeFps and 0.16 or 0.14,
 	}
 end
 
@@ -73,7 +74,8 @@ local Profile = detectGameAndMapProfile()
 -- ==========================================
 local CONFIG = {
 	EntityFolders = Profile.Folders,
-	ScanInterval = 0.30,
+	ScanInterval = 0.35,
+	LeaderboardScanInterval = 0.80,
 	AimSmoothness = Profile.Smoothness,
 	AimMode = "CAMERA", -- "CAMERA" أو "MOUSE_DELTA"
 	MaxRayDistance = 4000,
@@ -89,7 +91,8 @@ local State = {
 	ShowESP = true,
 	EspModeIndex = 1,
 	ShowFOV = true,
-	EnemiesOnly = true, -- مفعّل افتراضياً لتجنب خلط الأصحاب مع الأعداء
+	EnemiesOnly = true,
+	UseTabBoardReader = true,
 	AimbotEnabled = true,
 	MagicBulletEnabled = true,
 	StrictWallCheck = true,
@@ -97,7 +100,150 @@ local State = {
 }
 
 -- ==========================================
--- 3. أدوات الكيانات، تحديد الأصحاب/الأعداء، وفحص الرؤية
+-- 3. قراءة قائمة Leaderboard / Tab وتحديد الفرق
+-- ==========================================
+local TabBoardTeams = {} -- [Player] = teamSignature
+
+local function colorBucket(col3)
+	if typeof(col3) ~= "Color3" then
+		return nil
+	end
+	local r = math.floor(col3.R * 6 + 0.5)
+	local g = math.floor(col3.G * 6 + 0.5)
+	local b = math.floor(col3.B * 6 + 0.5)
+	if r <= 1 and g <= 1 and b <= 1 then
+		return nil
+	end
+	return string.format("COL_%d_%d_%d", r, g, b)
+end
+
+local function isBoardKeyword(str)
+	local s = string.lower(tostring(str or ""))
+	return string.find(s, "leader", 1, true) ~= nil
+		or string.find(s, "score", 1, true) ~= nil
+		or string.find(s, "board", 1, true) ~= nil
+		or string.find(s, "tab", 1, true) ~= nil
+		or string.find(s, "team", 1, true) ~= nil
+		or string.find(s, "player", 1, true) ~= nil
+		or string.find(s, "roster", 1, true) ~= nil
+		or string.find(s, "match", 1, true) ~= nil
+end
+
+local function refreshLeaderboardTeams()
+	local map = {}
+	local allPlayers = Players:GetPlayers()
+
+	-- أ) ربط مباشر من Teams / leaderstats / Attributes
+	for _, plr in ipairs(allPlayers) do
+		if plr.Team then
+			map[plr] = "TEAM:" .. tostring(plr.Team.Name)
+		elseif plr.TeamColor and plr.TeamColor ~= BrickColor.new("Medium stone grey") then
+			map[plr] = "TCOLOR:" .. tostring(plr.TeamColor.Name)
+		end
+
+		local ls = plr:FindFirstChild("leaderstats")
+		if ls then
+			for _, stat in ipairs(ls:GetChildren()) do
+				local n = string.lower(stat.Name)
+				if string.find(n, "team", 1, true) or string.find(n, "side", 1, true) or string.find(n, "squad", 1, true) then
+					local v = tostring(stat.Value or "")
+					if v ~= "" then
+						map[plr] = "STAT:" .. string.lower(v)
+					end
+				end
+			end
+		end
+	end
+
+	-- ب) قراءة قوائم الـ Leaderboard / Tab داخل PlayerGui و CoreGui بدون إجهاد
+	if State.UseTabBoardReader then
+		local rootsToScan = {}
+		local pg = LocalPlayer:FindFirstChild("PlayerGui")
+		if pg then
+			table.insert(rootsToScan, pg)
+		end
+		pcall(function()
+			local cg = game:GetService("CoreGui")
+			if cg then
+				table.insert(rootsToScan, cg)
+			end
+		end)
+
+		for _, root in ipairs(rootsToScan) do
+			for _, guiObj in ipairs(root:GetChildren()) do
+				if guiObj ~= UiParent and (guiObj:IsA("ScreenGui") or guiObj:IsA("Frame")) then
+					local nameMatches = isBoardKeyword(guiObj.Name)
+					local scannedNodes = 0
+					for _, desc in ipairs(guiObj:GetDescendants()) do
+						scannedNodes += 1
+						if scannedNodes > 450 then
+							break
+						end
+
+						if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+							local txt = tostring(desc.Text or "")
+							if #txt >= 2 and #txt <= 45 then
+								for _, plr in ipairs(allPlayers) do
+									if not map[plr] then
+										local pName = plr.Name
+										local dName = plr.DisplayName
+										local matched = (txt == pName)
+											or (dName and dName ~= "" and txt == dName)
+											or (string.find(txt, pName, 1, true) ~= nil)
+											or (dName and dName ~= "" and string.find(txt, dName, 1, true) ~= nil)
+
+										if matched then
+											local sig = nil
+											local ancestor = desc.Parent
+											for _ = 1, 4 do
+												if not ancestor or ancestor == guiObj then
+													break
+												end
+												local aName = string.lower(ancestor.Name)
+												if string.find(aName, "red", 1, true) or string.find(aName, "alpha", 1, true) or string.find(aName, "team1", 1, true) or string.find(aName, "team_1", 1, true) then
+													sig = "BOARD:SIDE1"
+													break
+												elseif string.find(aName, "blue", 1, true) or string.find(aName, "beta", 1, true) or string.find(aName, "team2", 1, true) or string.find(aName, "team_2", 1, true) then
+													sig = "BOARD:SIDE2"
+													break
+												end
+
+												if ancestor:IsA("GuiObject") and ancestor.BackgroundTransparency < 0.85 then
+													local cb = colorBucket(ancestor.BackgroundColor3)
+													if cb then
+														sig = "BOARD:" .. cb
+														break
+													end
+												end
+												ancestor = ancestor.Parent
+											end
+
+											if not sig and nameMatches then
+												local tb = colorBucket(desc.TextColor3)
+												if tb then
+													sig = "BOARD_TXT:" .. tb
+												end
+											end
+
+											if sig then
+												map[plr] = sig
+											end
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	TabBoardTeams = map
+end
+
+-- ==========================================
+-- 4. أدوات الكيانات، تحديد الأصحاب/الأعداء، وفحص الرؤية
 -- ==========================================
 local function getRootPart(model)
 	if not model then return nil end
@@ -139,6 +285,9 @@ local function getEntityTeamKey(model)
 	local plr = Players:GetPlayerFromCharacter(model)
 
 	if plr then
+		if State.UseTabBoardReader and TabBoardTeams[plr] then
+			return TabBoardTeams[plr]
+		end
 		if plr.Team then
 			return "TEAM:" .. tostring(plr.Team.Name)
 		end
@@ -178,6 +327,9 @@ local function getEntityTeamKey(model)
 end
 
 local function getLocalTeamKey()
+	if State.UseTabBoardReader and TabBoardTeams[LocalPlayer] then
+		return TabBoardTeams[LocalPlayer]
+	end
 	if LocalPlayer.Team then
 		return "TEAM:" .. tostring(LocalPlayer.Team.Name)
 	end
@@ -214,16 +366,14 @@ local function isTeammate(model)
 
 	local myKey = getLocalTeamKey()
 	if myKey and targetKey then
-		-- مقارنة اسم الفريق الفعلي بغض النظر عن البادئة إذا تطابقا
-		local myClean = string.gsub(myKey, "^[A-Z]+:", "")
-		local targetClean = string.gsub(targetKey, "^[A-Z]+:", "")
+		local myClean = string.gsub(myKey, "^[A-Z_]+:", "")
+		local targetClean = string.gsub(targetKey, "^[A-Z_]+:", "")
 		if myClean ~= "" and myClean == targetClean then
 			return true
 		end
 		return myKey == targetKey
 	end
 
-	-- فحص إضافي للـ TeamColor المباشر إذا وُجد
 	if plr and LocalPlayer.TeamColor and plr.TeamColor == LocalPlayer.TeamColor then
 		if LocalPlayer.TeamColor ~= BrickColor.new("Medium stone grey") then
 			return true
@@ -305,17 +455,17 @@ local function isPartVisible(targetPart, targetModel)
 end
 
 -- ==========================================
--- 4. واجهة المستخدم + إخفاء/إظهار + سلايدرات
+-- 5. واجهة المستخدم + إخفاء/إظهار + سلايدرات
 -- ==========================================
 pcall(function()
-	local oldGui = UiParent:FindFirstChild("WaseemAegisTeamFixGui")
+	local oldGui = UiParent:FindFirstChild("WaseemAegisTabBoardGui")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "WaseemAegisTeamFixGui"
+ScreenGui.Name = "WaseemAegisTabBoardGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -362,8 +512,8 @@ rStroke.Thickness = 1.2
 
 local MenuFrame = Instance.new("Frame")
 MenuFrame.Name = "MenuFrame"
-MenuFrame.Size = UDim2.fromOffset(345, 535)
-MenuFrame.Position = UDim2.fromOffset(36, 78)
+MenuFrame.Size = UDim2.fromOffset(345, 565)
+MenuFrame.Position = UDim2.fromOffset(36, 72)
 MenuFrame.BackgroundColor3 = Color3.fromRGB(14, 18, 27)
 MenuFrame.BorderSizePixel = 0
 MenuFrame.Active = true
@@ -396,10 +546,10 @@ local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Size = UDim2.new(1, -40, 1, 0)
 TitleLbl.Position = UDim2.new(0, 0, 0, 0)
 TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "AEGIS TEAM + HEAD + MAGIC"
+TitleLbl.Text = "AEGIS TAB/BOARD + HEAD + MAGIC"
 TitleLbl.TextColor3 = Color3.fromRGB(0, 235, 175)
 TitleLbl.Font = Enum.Font.GothamBold
-TitleLbl.TextSize = 13
+TitleLbl.TextSize = 12.5
 TitleLbl.TextXAlignment = Enum.TextXAlignment.Right
 TitleLbl.Parent = HeaderBar
 
@@ -444,9 +594,9 @@ end
 
 local function addToggle(name, initial, order, cb)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 29)
+	b.Size = UDim2.new(1, 0, 0, 28)
 	b.Font = Enum.Font.GothamSemibold
-	b.TextSize = 12
+	b.TextSize = 11.8
 	b.LayoutOrder = order
 	b.Parent = MenuFrame
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
@@ -571,11 +721,16 @@ addToggle("تفعيل الكشف (ESP)", State.ShowESP, 7, function(v)
 	State.ShowESP = v
 end)
 
-addToggle("فحص الجدران (Wall Check)", State.StrictWallCheck, 8, function(v)
+addToggle("قراءة فرق TAB / Leaderboard", State.UseTabBoardReader, 8, function(v)
+	State.UseTabBoardReader = v
+	refreshLeaderboardTeams()
+end)
+
+addToggle("فحص الجدران (Wall Check)", State.StrictWallCheck, 9, function(v)
 	State.StrictWallCheck = v
 end)
 
-addToggle("تجاهل الأصحاب (أعداء فقط)", State.EnemiesOnly, 9, function(v)
+addToggle("تجاهل الأصحاب (أعداء فقط)", State.EnemiesOnly, 10, function(v)
 	State.EnemiesOnly = v
 end)
 
@@ -585,7 +740,7 @@ AimModeBtn.BackgroundColor3 = Color3.fromRGB(34, 48, 76)
 AimModeBtn.TextColor3 = Color3.fromRGB(170, 238, 255)
 AimModeBtn.Font = Enum.Font.GothamBold
 AimModeBtn.TextSize = 11.5
-AimModeBtn.LayoutOrder = 10
+AimModeBtn.LayoutOrder = 11
 AimModeBtn.Parent = MenuFrame
 Instance.new("UICorner", AimModeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -610,7 +765,7 @@ ModeBtn.BackgroundColor3 = Color3.fromRGB(34, 46, 72)
 ModeBtn.TextColor3 = Color3.fromRGB(165, 235, 255)
 ModeBtn.Font = Enum.Font.GothamBold
 ModeBtn.TextSize = 11.5
-ModeBtn.LayoutOrder = 11
+ModeBtn.LayoutOrder = 12
 ModeBtn.Parent = MenuFrame
 Instance.new("UICorner", ModeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -633,17 +788,17 @@ ModeBtn.MouseButton1Click:Connect(function()
 	refreshModeBtn()
 end)
 
-addSlider("سلاسة Aimbot", 0.04, 0.50, CONFIG.AimSmoothness, true, 12, function(v)
+addSlider("سلاسة Aimbot", 0.04, 0.50, CONFIG.AimSmoothness, true, 13, function(v)
 	CONFIG.AimSmoothness = v
 end)
 
-addSlider("حجم دائرة FOV", 50, 450, State.FovRadius, false, 13, function(v)
+addSlider("حجم دائرة FOV", 50, 450, State.FovRadius, false, 14, function(v)
 	State.FovRadius = v
 	FovCircle.Size = UDim2.fromOffset(v * 2, v * 2)
 end)
 
 -- ==========================================
--- 5. نظام الكشف (ESP) الموحّد والسلس
+-- 6. نظام الكشف (ESP) الموحّد والسلس
 -- ==========================================
 local Entities = {}
 local LockedPart = nil
@@ -873,7 +1028,7 @@ local function renderEntityEsp(rec, isLocked, visibleOnScreen)
 end
 
 -- ==========================================
--- 6. Magic Bullet على الرأس (للأعداء المكشوفين فقط)
+-- 7. Magic Bullet على الرأس (للأعداء المكشوفين فقط)
 -- ==========================================
 local MagicBullet = {}
 
@@ -962,8 +1117,16 @@ pcall(function()
 end)
 
 -- ==========================================
--- 7. فحص دوري + Head Aimbot سلس ومتناسق
+-- 8. تحديث دوري لقائمة TAB/Leaderboard والكيانات + Aimbot سلس
 -- ==========================================
+task.spawn(function()
+	refreshLeaderboardTeams()
+	while true do
+		task.wait(CONFIG.LeaderboardScanInterval)
+		refreshLeaderboardTeams()
+	end
+end)
+
 task.spawn(function()
 	while true do
 		task.wait(CONFIG.ScanInterval)
@@ -1003,7 +1166,7 @@ task.spawn(function()
 	end
 end)
 
-RunService:BindToRenderStep("WaseemAegisTeamFixLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("WaseemAegisTabBoardLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
