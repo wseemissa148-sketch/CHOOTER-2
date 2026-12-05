@@ -1,4 +1,4 @@
--- Waseem AEGIS Rebuilt Detection + Startup Team Lock + Head Aimbot + Magic Bullet + ESP
+-- Waseem AEGIS Enemy Team Selector (RED / BLUE / AUTO-FFA) + Fixed ESP + Head Aimbot + Magic Bullet
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -31,7 +31,7 @@ end
 local UiParent = getUiParent()
 
 -- ==========================================
--- 1. قراءة اللعبة والماب (مع دعم STRAFE FPS وكل المابات)
+-- 1. قراءة اللعبة والماب
 -- ==========================================
 local function detectGameProfile()
 	local gameTitle = "Roblox Game"
@@ -68,11 +68,14 @@ end
 local Profile = detectGameProfile()
 
 -- ==========================================
--- 2. الإعدادات والحالة (بدون زر تجاهل الأصحاب)
+-- 2. الإعدادات والحالة
 -- ==========================================
+local ENEMY_TEAM_MODES = { "RED", "BLUE", "AUTO_FFA" }
+local enemyTeamModeIndex = 1 -- افتراضياً RED ويمكن التبديل إلى BLUE أو AUTO_FFA
+
 local CONFIG = {
 	EntityFolders = Profile.Folders,
-	ScanInterval = 0.25,
+	ScanInterval = 0.22,
 	AimSmoothness = Profile.Smoothness,
 	AimMode = "CAMERA", -- "CAMERA" أو "MOUSE_DELTA"
 	MaxRayDistance = 4000,
@@ -95,129 +98,10 @@ local State = {
 }
 
 -- ==========================================
--- 3. حسبة الفريق عند التشغيل + استبعاد الأصحاب تماماً
+-- 3. أدوات الكيانات، تصنيف الأعداء حسب اللون المختار، وفحص الرؤية
 -- ==========================================
-local TEAM_KEYS = { "Team", "Squad", "Faction", "Side", "Alliance", "TeamName", "TeamColor" }
+local TEAM_ATTR_KEYS = { "Team", "Squad", "Faction", "Side", "Alliance", "TeamName", "TeamColor" }
 
-local function normalizeTeamValue(val)
-	if val == nil then return nil end
-	if typeof(val) == "BrickColor" then
-		if val == BrickColor.new("Medium stone grey") then
-			return nil
-		end
-		return string.lower(val.Name)
-	end
-	if typeof(val) == "Color3" then
-		return string.format("%.2f,%.2f,%.2f", val.R, val.G, val.B)
-	end
-	local s = string.lower(string.gsub(tostring(val), "%s+", ""))
-	if s == "" or s == "none" or s == "neutral" or s == "lobby" then
-		return nil
-	end
-	return s
-end
-
-local function readCurrentMyTeam()
-	if LocalPlayer.Team then
-		return normalizeTeamValue(LocalPlayer.Team.Name)
-	end
-	if LocalPlayer.TeamColor then
-		local tc = normalizeTeamValue(LocalPlayer.TeamColor)
-		if tc then
-			return tc
-		end
-	end
-	for _, key in ipairs(TEAM_KEYS) do
-		local v = normalizeTeamValue(LocalPlayer:GetAttribute(key))
-		if v then
-			return v
-		end
-	end
-	if LocalPlayer.Character then
-		for _, key in ipairs(TEAM_KEYS) do
-			local v = normalizeTeamValue(LocalPlayer.Character:GetAttribute(key))
-			if v then
-				return v
-			end
-		end
-	end
-	return nil
-end
-
--- تثبيت الفريق الذي بدأ به اللاعب وقت تشغيل السكربت، وتحديثه فقط إذا تغير لاحقاً
-local StartupTeam = readCurrentMyTeam()
-
-local function getActiveMyTeam()
-	local current = readCurrentMyTeam()
-	if current then
-		StartupTeam = current
-		return current
-	end
-	return StartupTeam
-end
-
-local function getTargetTeam(model)
-	local plr = Players:GetPlayerFromCharacter(model)
-	if plr then
-		if plr.Team then
-			return normalizeTeamValue(plr.Team.Name)
-		end
-		if plr.TeamColor then
-			local tc = normalizeTeamValue(plr.TeamColor)
-			if tc then
-				return tc
-			end
-		end
-		for _, key in ipairs(TEAM_KEYS) do
-			local v = normalizeTeamValue(plr:GetAttribute(key))
-			if v then
-				return v
-			end
-		end
-	end
-
-	if model then
-		for _, key in ipairs(TEAM_KEYS) do
-			local v = normalizeTeamValue(model:GetAttribute(key))
-			if v then
-				return v
-			end
-		end
-
-		local parent = model.Parent
-		if parent and parent ~= workspace then
-			local pName = string.lower(parent.Name)
-			if string.find(pName, "ally", 1, true) or string.find(pName, "friend", 1, true) or string.find(pName, "mate", 1, true) then
-				return "__ALLY__"
-			end
-		end
-	end
-
-	return nil
-end
-
-local function isTeammate(model)
-	local plr = Players:GetPlayerFromCharacter(model)
-	if plr == LocalPlayer or model == LocalPlayer.Character then
-		return true
-	end
-
-	local targetTeam = getTargetTeam(model)
-	if targetTeam == "__ALLY__" then
-		return true
-	end
-
-	local myTeam = getActiveMyTeam()
-	if myTeam and targetTeam then
-		return myTeam == targetTeam
-	end
-
-	return false
-end
-
--- ==========================================
--- 4. أدوات الكيانات وفحص الرؤية
--- ==========================================
 local function getRootPart(model)
 	if not model then return nil end
 	return model:FindFirstChild("HumanoidRootPart")
@@ -241,11 +125,114 @@ local function getHumanoid(model)
 	return model:FindFirstChildOfClass("Humanoid")
 end
 
-local function isValidEnemyModel(model)
+local function classifyColorNameOrRgb(nameStr, r, g, b)
+	local s = string.lower(tostring(nameStr or ""))
+	if string.find(s, "red", 1, true) or string.find(s, "crimson", 1, true) or string.find(s, "maroon", 1, true) or string.find(s, "alpha", 1, true) then
+		return "RED"
+	end
+	if string.find(s, "blue", 1, true) or string.find(s, "cyan", 1, true) or string.find(s, "navy", 1, true) or string.find(s, "cobalt", 1, true) or string.find(s, "beta", 1, true) then
+		return "BLUE"
+	end
+
+	if r and g and b then
+		if r > 0.55 and g < 0.35 and b < 0.35 then
+			return "RED"
+		end
+		if b > 0.55 and r < 0.35 then
+			return "BLUE"
+		end
+	end
+
+	return nil
+end
+
+local function detectEntitySideColor(model)
+	local plr = Players:GetPlayerFromCharacter(model)
+
+	if plr then
+		if plr.Team then
+			local c = classifyColorNameOrRgb(plr.Team.Name, plr.Team.TeamColor.Color.R, plr.Team.TeamColor.Color.G, plr.Team.TeamColor.Color.B)
+			if c then return c end
+		end
+		if plr.TeamColor and plr.TeamColor ~= BrickColor.new("Medium stone grey") then
+			local col = plr.TeamColor.Color
+			local c = classifyColorNameOrRgb(plr.TeamColor.Name, col.R, col.G, col.B)
+			if c then return c end
+		end
+		for _, key in ipairs(TEAM_ATTR_KEYS) do
+			local v = plr:GetAttribute(key)
+			if v ~= nil then
+				if typeof(v) == "BrickColor" then
+					local c = classifyColorNameOrRgb(v.Name, v.Color.R, v.Color.G, v.Color.B)
+					if c then return c end
+				elseif typeof(v) == "Color3" then
+					local c = classifyColorNameOrRgb("", v.R, v.G, v.B)
+					if c then return c end
+				else
+					local c = classifyColorNameOrRgb(tostring(v))
+					if c then return c end
+				end
+			end
+		end
+	end
+
+	if model then
+		for _, key in ipairs(TEAM_ATTR_KEYS) do
+			local v = model:GetAttribute(key)
+			if v ~= nil then
+				if typeof(v) == "BrickColor" then
+					local c = classifyColorNameOrRgb(v.Name, v.Color.R, v.Color.G, v.Color.B)
+					if c then return c end
+				elseif typeof(v) == "Color3" then
+					local c = classifyColorNameOrRgb("", v.R, v.G, v.B)
+					if c then return c end
+				else
+					local c = classifyColorNameOrRgb(tostring(v))
+					if c then return c end
+				end
+			end
+		end
+
+		-- فحص لون أجزاء الجسم البارزة إذا لم يكن هناك Team مباشر
+		for _, child in ipairs(model:GetChildren()) do
+			if child:IsA("BasePart") and child.Name ~= "HumanoidRootPart" then
+				local c = classifyColorNameOrRgb(child.BrickColor.Name, child.Color.R, child.Color.G, child.Color.B)
+				if c then
+					return c
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+local function isEnemyTarget(model)
 	if not model or not model:IsA("Model") or model == LocalPlayer.Character then
 		return false
 	end
-	if isTeammate(model) then
+
+	local plr = Players:GetPlayerFromCharacter(model)
+	if plr == LocalPlayer then
+		return false
+	end
+
+	local selectedMode = ENEMY_TEAM_MODES[enemyTeamModeIndex]
+	if selectedMode == "AUTO_FFA" then
+		return true
+	end
+
+	local sideColor = detectEntitySideColor(model)
+	if sideColor then
+		return sideColor == selectedMode
+	end
+
+	-- في حال عدم وجود لون فريق واضح للكيان في وضع فرق محدد، لا نخلطه كعدو إذا كان له فريق مختلف صريح عن اللون المختار
+	return false
+end
+
+local function isValidEnemyModel(model)
+	if not isEnemyTarget(model) then
 		return false
 	end
 
@@ -315,17 +302,17 @@ local function isPartVisible(targetPart, targetModel)
 end
 
 -- ==========================================
--- 5. واجهة المستخدم + إخفاء/إظهار + سلايدرات
+-- 4. واجهة المستخدم + إخفاء/إظهار + سلايدرات
 -- ==========================================
 pcall(function()
-	local oldGui = UiParent:FindFirstChild("WaseemAegisRebuiltGui")
+	local oldGui = UiParent:FindFirstChild("WaseemAegisTeamSelectGui")
 	if oldGui then
 		oldGui:Destroy()
 	end
 end)
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "WaseemAegisRebuiltGui"
+ScreenGui.Name = "WaseemAegisTeamSelectGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -335,6 +322,7 @@ local EspLayer = Instance.new("Frame")
 EspLayer.Name = "EspLayer"
 EspLayer.Size = UDim2.fromScale(1, 1)
 EspLayer.BackgroundTransparency = 1
+EspLayer.ZIndex = 2
 EspLayer.Parent = ScreenGui
 
 local FovCircle = Instance.new("Frame")
@@ -344,6 +332,7 @@ FovCircle.Position = UDim2.fromScale(0.5, 0.5)
 FovCircle.Size = UDim2.fromOffset(State.FovRadius * 2, State.FovRadius * 2)
 FovCircle.BackgroundTransparency = 1
 FovCircle.Visible = State.ShowFOV
+FovCircle.ZIndex = 3
 FovCircle.Parent = ScreenGui
 
 Instance.new("UICorner", FovCircle).CornerRadius = UDim.new(1, 0)
@@ -364,6 +353,7 @@ ReopenBtn.TextSize = 12.5
 ReopenBtn.Active = true
 ReopenBtn.Draggable = true
 ReopenBtn.Visible = not State.MenuVisible
+ReopenBtn.ZIndex = 10
 ReopenBtn.Parent = ScreenGui
 Instance.new("UICorner", ReopenBtn).CornerRadius = UDim.new(0, 8)
 local rStroke = Instance.new("UIStroke", ReopenBtn)
@@ -372,13 +362,14 @@ rStroke.Thickness = 1.2
 
 local MenuFrame = Instance.new("Frame")
 MenuFrame.Name = "MenuFrame"
-MenuFrame.Size = UDim2.fromOffset(345, 515)
-MenuFrame.Position = UDim2.fromOffset(36, 76)
+MenuFrame.Size = UDim2.fromOffset(345, 535)
+MenuFrame.Position = UDim2.fromOffset(36, 74)
 MenuFrame.BackgroundColor3 = Color3.fromRGB(14, 18, 27)
 MenuFrame.BorderSizePixel = 0
 MenuFrame.Active = true
 MenuFrame.Draggable = true
 MenuFrame.Visible = State.MenuVisible
+MenuFrame.ZIndex = 8
 MenuFrame.Parent = ScreenGui
 
 Instance.new("UICorner", MenuFrame).CornerRadius = UDim.new(0, 11)
@@ -406,10 +397,10 @@ local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Size = UDim2.new(1, -40, 1, 0)
 TitleLbl.Position = UDim2.new(0, 0, 0, 0)
 TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "AEGIS ENEMIES ONLY + HEAD AIM"
+TitleLbl.Text = "AEGIS ENEMY COLOR + HEAD + MAGIC"
 TitleLbl.TextColor3 = Color3.fromRGB(0, 235, 175)
 TitleLbl.Font = Enum.Font.GothamBold
-TitleLbl.TextSize = 13
+TitleLbl.TextSize = 12.5
 TitleLbl.TextXAlignment = Enum.TextXAlignment.Right
 TitleLbl.Parent = HeaderBar
 
@@ -565,9 +556,43 @@ local function addSlider(labelPrefix, minVal, maxVal, initialVal, isFloat, order
 	end)
 end
 
-local TeamInfoLbl = addLabel("فريقك عند البدء: " .. (StartupTeam and string.upper(StartupTeam) or "عام / FFA"), 2, Color3.fromRGB(165, 240, 210))
-local ScanCountLbl = addLabel("أعداء مكتشفون: 0", 3, Color3.fromRGB(255, 215, 90))
-local TargetStatusLbl = addLabel("هدف الرأس المقفل: لا يوجد", 4, Color3.fromRGB(140, 215, 255))
+local ScanCountLbl = addLabel("أعداء مكتشفون: 0", 2, Color3.fromRGB(255, 215, 90))
+local TargetStatusLbl = addLabel("هدف الرأس المقفل: لا يوجد", 3, Color3.fromRGB(140, 215, 255))
+
+-- زر اختيار فريق الأعداء (أحمر / أزرق / تلقائي FFA)
+local EnemyTeamBtn = Instance.new("TextButton")
+EnemyTeamBtn.Size = UDim2.new(1, 0, 0, 30)
+EnemyTeamBtn.Font = Enum.Font.GothamBold
+EnemyTeamBtn.TextSize = 12
+EnemyTeamBtn.LayoutOrder = 4
+EnemyTeamBtn.Parent = MenuFrame
+Instance.new("UICorner", EnemyTeamBtn).CornerRadius = UDim.new(0, 6)
+
+local function refreshEnemyTeamBtn()
+	local mode = ENEMY_TEAM_MODES[enemyTeamModeIndex]
+	if mode == "RED" then
+		EnemyTeamBtn.Text = "فريق الأعداء: أحمر (RED) — اضغط للتبديل"
+		EnemyTeamBtn.BackgroundColor3 = Color3.fromRGB(130, 32, 48)
+		EnemyTeamBtn.TextColor3 = Color3.fromRGB(255, 225, 230)
+	elseif mode == "BLUE" then
+		EnemyTeamBtn.Text = "فريق الأعداء: أزرق (BLUE) — اضغط للتبديل"
+		EnemyTeamBtn.BackgroundColor3 = Color3.fromRGB(28, 64, 132)
+		EnemyTeamBtn.TextColor3 = Color3.fromRGB(220, 238, 255)
+	else
+		EnemyTeamBtn.Text = "فريق الأعداء: تلقائي / FFA (الكل أعداء)"
+		EnemyTeamBtn.BackgroundColor3 = Color3.fromRGB(95, 62, 24)
+		EnemyTeamBtn.TextColor3 = Color3.fromRGB(255, 238, 195)
+	end
+end
+refreshEnemyTeamBtn()
+
+EnemyTeamBtn.MouseButton1Click:Connect(function()
+	enemyTeamModeIndex += 1
+	if enemyTeamModeIndex > #ENEMY_TEAM_MODES then
+		enemyTeamModeIndex = 1
+	end
+	refreshEnemyTeamBtn()
+end)
 
 addToggle("Aimbot سلس على الرأس", State.AimbotEnabled, 5, function(v)
 	State.AimbotEnabled = v
@@ -649,7 +674,7 @@ addSlider("حجم دائرة FOV", 50, 450, State.FovRadius, false, 12, function
 end)
 
 -- ==========================================
--- 6. حسبة الكشف (ESP) للأعداء فقط
+-- 5. نظام الكشف (ESP) للأعداء المختارين فقط
 -- ==========================================
 local Entities = {}
 local LockedPart = nil
@@ -660,20 +685,22 @@ local function createEspWidget(model)
 	rootFrame.Name = "EspItem"
 	rootFrame.BackgroundTransparency = 1
 	rootFrame.Visible = false
+	rootFrame.ZIndex = 2
 	rootFrame.Parent = EspLayer
 
 	local box = Instance.new("Frame")
 	box.Name = "Box"
 	box.Size = UDim2.fromScale(1, 1)
 	box.BackgroundColor3 = Color3.fromRGB(255, 60, 95)
-	box.BackgroundTransparency = 0.94
+	box.BackgroundTransparency = 0.92
+	box.ZIndex = 2
 	box.Parent = rootFrame
 	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5)
 
 	local boxStroke = Instance.new("UIStroke", box)
 	boxStroke.Name = "Stroke"
-	boxStroke.Thickness = 1.4
-	boxStroke.Transparency = 0.12
+	boxStroke.Thickness = 1.6
+	boxStroke.Transparency = 0.1
 
 	local hpBack = Instance.new("Frame")
 	hpBack.Name = "HpBack"
@@ -681,6 +708,7 @@ local function createEspWidget(model)
 	hpBack.Position = UDim2.new(0, -7, 0, 0)
 	hpBack.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
 	hpBack.BorderSizePixel = 0
+	hpBack.ZIndex = 2
 	hpBack.Parent = rootFrame
 	Instance.new("UICorner", hpBack).CornerRadius = UDim.new(1, 0)
 
@@ -690,6 +718,7 @@ local function createEspWidget(model)
 	hpFill.Position = UDim2.fromScale(0, 0)
 	hpFill.BackgroundColor3 = Color3.fromRGB(50, 235, 120)
 	hpFill.BorderSizePixel = 0
+	hpFill.ZIndex = 3
 	hpFill.Parent = hpBack
 	Instance.new("UICorner", hpFill).CornerRadius = UDim.new(1, 0)
 
@@ -697,9 +726,10 @@ local function createEspWidget(model)
 	badge.Name = "Badge"
 	badge.AnchorPoint = Vector2.new(0.5, 1)
 	badge.Position = UDim2.new(0.5, 0, 0, -4)
-	badge.Size = UDim2.fromOffset(140, 18)
+	badge.Size = UDim2.fromOffset(145, 18)
 	badge.BackgroundColor3 = Color3.fromRGB(13, 17, 25)
-	badge.BackgroundTransparency = 0.25
+	badge.BackgroundTransparency = 0.2
+	badge.ZIndex = 3
 	badge.Parent = rootFrame
 	Instance.new("UICorner", badge).CornerRadius = UDim.new(0, 4)
 
@@ -708,16 +738,18 @@ local function createEspWidget(model)
 	nameLbl.Size = UDim2.fromScale(1, 1)
 	nameLbl.BackgroundTransparency = 1
 	nameLbl.Font = Enum.Font.GothamBold
-	nameLbl.TextSize = 10.5
-	nameLbl.TextStrokeTransparency = 0.35
+	nameLbl.TextSize = 11
+	nameLbl.TextStrokeTransparency = 0.3
 	nameLbl.Text = model.Name
+	nameLbl.ZIndex = 4
 	nameLbl.Parent = badge
 
 	local headDot = Instance.new("Frame")
 	headDot.Name = "HeadDot"
-	headDot.Size = UDim2.fromOffset(7, 7)
+	headDot.Size = UDim2.fromOffset(8, 8)
 	headDot.AnchorPoint = Vector2.new(0.5, 0.5)
 	headDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	headDot.ZIndex = 4
 	headDot.Parent = EspLayer
 	headDot.Visible = false
 	Instance.new("UICorner", headDot).CornerRadius = UDim.new(1, 0)
@@ -746,7 +778,7 @@ local function removeEntity(model)
 	Entities[model] = nil
 end
 
-local function collectEnemiesOnly()
+local function collectEnemies()
 	local listModels = {}
 	local seen = {}
 
@@ -791,7 +823,7 @@ local function getAimPart(model)
 	return getHeadPart(model)
 end
 
-local function renderEnemyEsp(rec, isLocked, visibleOnScreen)
+local function renderEnemyEsp(rec, isLocked)
 	local ui = rec.ui
 	local model = rec.model
 	local root = getRootPart(model)
@@ -804,7 +836,7 @@ local function renderEnemyEsp(rec, isLocked, visibleOnScreen)
 		return
 	end
 
-	if not State.ShowESP or not visibleOnScreen then
+	if not State.ShowESP then
 		ui.rootFrame.Visible = false
 		ui.headDot.Visible = false
 		return
@@ -816,14 +848,14 @@ local function renderEnemyEsp(rec, isLocked, visibleOnScreen)
 	local topScreen, topVis = cam:WorldToViewportPoint(topPos)
 	local botScreen, botVis = cam:WorldToViewportPoint(bottomPos)
 
-	if not topVis and not botVis then
+	if (topScreen.Z <= 0 and botScreen.Z <= 0) or (not topVis and not botVis) then
 		ui.rootFrame.Visible = false
 		ui.headDot.Visible = false
 		return
 	end
 
-	local height = math.max(math.abs(botScreen.Y - topScreen.Y), 16)
-	local width = math.clamp(height * 0.56, 14, 220)
+	local height = math.clamp(math.abs(botScreen.Y - topScreen.Y), 18, 900)
+	local width = math.clamp(height * 0.58, 16, 320)
 	local centerX = (topScreen.X + botScreen.X) * 0.5
 	local topY = math.min(topScreen.Y, botScreen.Y)
 
@@ -837,9 +869,9 @@ local function renderEnemyEsp(rec, isLocked, visibleOnScreen)
 		ui.rootFrame.Position = UDim2.fromOffset(centerX - width * 0.5, topY)
 		ui.rootFrame.Size = UDim2.fromOffset(width, height)
 		ui.stroke.Color = col
-		ui.stroke.Thickness = isLocked and 1.8 or 1.35
+		ui.stroke.Thickness = isLocked and 1.9 or 1.45
 		ui.box.BackgroundColor3 = col
-		ui.box.BackgroundTransparency = isLocked and 0.87 or 0.95
+		ui.box.BackgroundTransparency = isLocked and 0.85 or 0.93
 
 		if mode == "TACTICAL" and hum and hum.MaxHealth > 0 then
 			ui.hpBack.Visible = true
@@ -852,16 +884,16 @@ local function renderEnemyEsp(rec, isLocked, visibleOnScreen)
 		end
 
 		local distStuds = math.floor((cam.CFrame.Position - root.Position).Magnitude)
-		local lockTag = isLocked and " [HEAD LOCK]" or ""
+		local lockTag = isLocked and " [LOCK]" or ""
 		local labelText = string.format("%s • %dm%s", model.Name, distStuds, lockTag)
 		ui.nameLbl.Text = labelText
 		ui.nameLbl.TextColor3 = col
-		ui.badge.Size = UDim2.fromOffset(math.clamp(#labelText * 7.5 + 16, 75, 220), 18)
+		ui.badge.Size = UDim2.fromOffset(math.clamp(#labelText * 7.6 + 18, 80, 240), 18)
 	end
 
 	if head then
 		local hScreen, hVis = cam:WorldToViewportPoint(head.Position)
-		if hVis and (mode == "HEAD_ONLY" or mode == "TACTICAL") then
+		if hVis and hScreen.Z > 0 and (mode == "HEAD_ONLY" or mode == "TACTICAL") then
 			ui.headDot.Visible = true
 			ui.headDot.Position = UDim2.fromOffset(hScreen.X, hScreen.Y)
 			ui.headDot.BackgroundColor3 = isLocked and Color3.fromRGB(0, 255, 255) or col
@@ -874,7 +906,7 @@ local function renderEnemyEsp(rec, isLocked, visibleOnScreen)
 end
 
 -- ==========================================
--- 7. Magic Bullet على الرأس (للأعداء المكشوفين فقط)
+-- 6. Magic Bullet على الرأس (مصحّح ومتناسق مع الهدف)
 -- ==========================================
 local MagicBullet = {}
 
@@ -940,7 +972,7 @@ pcall(function()
 										local origin = cam and cam.CFrame.Position or arg
 										args[i] = (part.Position - origin).Unit
 										changed = true
-									elseif (arg - part.Position).Magnitude > 1.5 and (arg - part.Position).Magnitude < 300 then
+									elseif (arg - part.Position).Magnitude > 1.5 and (arg - part.Position).Magnitude < 350 then
 										args[i] = part.Position
 										changed = true
 									end
@@ -961,15 +993,12 @@ pcall(function()
 end)
 
 -- ==========================================
--- 8. تحديث الأعداء + Head Aimbot سلس على كل الأعداء
+-- 7. تحديث دوري + Head Aimbot سلس ومصحّح
 -- ==========================================
 task.spawn(function()
 	while true do
 		task.wait(CONFIG.ScanInterval)
-		local activeTeam = getActiveMyTeam()
-		TeamInfoLbl.Text = "فريقك عند البدء: " .. (activeTeam and string.upper(activeTeam) or "عام / FFA")
-
-		local enemies = collectEnemiesOnly()
+		local enemies = collectEnemies()
 		local activeSet = {}
 
 		for _, model in ipairs(enemies) do
@@ -992,7 +1021,7 @@ task.spawn(function()
 	end
 end)
 
-RunService:BindToRenderStep("WaseemAegisRebuiltLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("WaseemAegisTeamSelectLoop", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
@@ -1009,29 +1038,32 @@ RunService:BindToRenderStep("WaseemAegisRebuiltLoop", Enum.RenderPriority.Camera
 
 	for model, rec in pairs(Entities) do
 		local part = getAimPart(model)
-		local onScreen = false
+		local canLock = false
 
 		if part then
 			local screenPt, vis = cam:WorldToViewportPoint(part.Position)
-			onScreen = vis and (screenPt.Z > 0)
-			if onScreen then
+			if vis and screenPt.Z > 0 then
 				local d = (Vector2.new(screenPt.X, screenPt.Y) - center).Magnitude
 				if d <= bestDist and isPartVisible(part, model) then
 					bestDist = d
 					bestPart = part
 					bestModel = model
+					canLock = true
 				end
 			end
 		end
 
-		renderEnemyEsp(rec, false, onScreen)
+		renderEnemyEsp(rec, false)
+		if canLock and rec.ui then
+			rec.ui.stroke.Color = Color3.fromRGB(255, 185, 45)
+		end
 	end
 
 	LockedPart = bestPart
 	LockedModel = bestModel
 
 	if bestModel and Entities[bestModel] then
-		renderEnemyEsp(Entities[bestModel], true, true)
+		renderEnemyEsp(Entities[bestModel], true)
 		TargetStatusLbl.Text = "هدف الرأس المقفل: " .. bestModel.Name
 	else
 		TargetStatusLbl.Text = "هدف الرأس المقفل: لا يوجد"
@@ -1042,7 +1074,7 @@ RunService:BindToRenderStep("WaseemAegisRebuiltLoop", Enum.RenderPriority.Camera
 
 	if State.AimbotEnabled and bestPart and aimActive then
 		local smoothAlpha = 1 - math.exp(-16 * CONFIG.AimSmoothness * clampedDt * 60)
-		smoothAlpha = math.clamp(smoothAlpha, 0.04, 0.70)
+		smoothAlpha = math.clamp(smoothAlpha, 0.04, 0.72)
 
 		if CONFIG.AimMode == "CAMERA" then
 			local currentPos = cam.CFrame.Position
